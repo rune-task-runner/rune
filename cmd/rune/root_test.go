@@ -329,8 +329,15 @@ func TestReuseFlags(t *testing.T) {
 		if !slices.Equal(got.ReuseKeys, []string{"a.pub", "b.pub"}) || got.ReuseMaxAge != 2*time.Hour {
 			t.Errorf("%v: keys %v age %v", prefix, got.ReuseKeys, got.ReuseMaxAge)
 		}
+		args = append(slices.Clone(prefix), "--reuse-identity", "a", "--reuse-identity", "b",
+			"--reuse-identity-regexp", "c.*", "--reuse-issuer", "https://i.example", "--reuse-max-age", "2h", "build")
+		got, err := exec(args...)
+		if !slices.Equal(got.ReuseIdentities, []string{"a", "b"}) || !slices.Equal(got.ReuseIdentityRegexps, []string{"c.*"}) ||
+			got.ReuseIssuer != "https://i.example" || got.ReuseMaxAge != 2*time.Hour || cli.CodeFor(err) == cli.ExitUsage && strings.Contains(err.Error(), "--reuse-max-age") {
+			t.Errorf("%v: identities %v %v %q age %v: %v", prefix, got.ReuseIdentities, got.ReuseIdentityRegexps, got.ReuseIssuer, got.ReuseMaxAge, err)
+		}
 		for flags, want := range map[string]string{
-			"--reuse-max-age 1h":                    "--reuse-max-age needs --reuse-key",
+			"--reuse-max-age 1h":                    "--reuse-max-age needs --reuse-key, --reuse-identity or --reuse-identity-regexp",
 			"--reuse-key a.pub --reuse-max-age 0":   "--reuse-max-age must be a positive duration, such as 24h",
 			"--reuse-key a.pub --reuse-max-age -1h": "--reuse-max-age must be a positive duration, such as 24h",
 		} {
@@ -343,5 +350,101 @@ func TestReuseFlags(t *testing.T) {
 	}
 	if _, err := exec("serve", "--reuse-key", "a.pub"); err == nil || !strings.Contains(err.Error(), "unknown flag") {
 		t.Errorf("serve took --reuse-key: %v", err)
+	}
+}
+
+// Spec 062: with keyless signing on, the signer, the identity token and the
+// means to request one leave the environment before any command runs, so no
+// task can sign as this job; otherwise the token variables stay.
+func TestReadSigningEnv(t *testing.T) {
+	tokenVars := map[string]string{
+		"SIGSTORE_ID_TOKEN":              "id-token",
+		"ACTIONS_ID_TOKEN_REQUEST_URL":   "https://token.example/?api-version=2.0",
+		"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request-token",
+	}
+	setAll := func(signer string) {
+		t.Setenv("RUNE_RECEIPT_SIGNER", signer)
+		for name, value := range tokenVars {
+			t.Setenv(name, value)
+		}
+	}
+
+	setAll("sigstore")
+	var opts cli.Options
+	if err := readSigningEnv(&opts); err != nil {
+		t.Fatal(err)
+	}
+	if opts.ReceiptSigner != "sigstore" || opts.IDToken != "id-token" ||
+		opts.GitHubTokenURL != tokenVars["ACTIONS_ID_TOKEN_REQUEST_URL"] || opts.GitHubTokenRequest != "request-token" {
+		t.Fatalf("options %+v", opts)
+	}
+	for _, name := range []string{"RUNE_RECEIPT_SIGNER", "SIGSTORE_ID_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN"} {
+		if _, set := os.LookupEnv(name); set {
+			t.Errorf("keyless: %s is still in the environment", name)
+		}
+	}
+
+	// Another signer is refused later, where the signer is prepared; the
+	// variable still leaves, and the token variables stay for the tasks.
+	setAll("other")
+	opts = cli.Options{}
+	if err := readSigningEnv(&opts); err != nil {
+		t.Fatal(err)
+	}
+	if opts.ReceiptSigner != "other" || opts.IDToken != "" || opts.GitHubTokenURL != "" {
+		t.Fatalf("other signer: %+v", opts)
+	}
+	if _, set := os.LookupEnv("RUNE_RECEIPT_SIGNER"); set {
+		t.Error("other signer: RUNE_RECEIPT_SIGNER is still in the environment")
+	}
+	for name, value := range tokenVars {
+		if os.Getenv(name) != value {
+			t.Errorf("other signer: %s was changed", name)
+		}
+	}
+
+	// Without the signer nothing changes.
+	t.Setenv("RUNE_RECEIPT_SIGNER", "")
+	if err := os.Unsetenv("RUNE_RECEIPT_SIGNER"); err != nil {
+		t.Fatal(err)
+	}
+	opts = cli.Options{}
+	if err := readSigningEnv(&opts); err != nil || opts.ReceiptSigner != "" || opts.IDToken != "" {
+		t.Fatalf("off: %+v %v", opts, err)
+	}
+	for name, value := range tokenVars {
+		if os.Getenv(name) != value {
+			t.Errorf("off: %s was changed", name)
+		}
+	}
+}
+
+// The root command reads the signing variables before any command, and
+// gives the options a Sigstore source only in test builds that ask for one.
+func TestRootReadsSigningEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Runefile"), []byte("build:\n    @echo hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("RUNE_RECEIPT_SIGNER", "sigstore")
+	t.Setenv("SIGSTORE_ID_TOKEN", "id-token")
+	var opts cli.Options
+	root := newRootCmd(&opts, "1.2.3", "abc", nil)
+	addCommands(root, &opts)
+	root.SetOut(&bytes.Buffer{})
+	root.SetErr(&bytes.Buffer{})
+	root.SetArgs([]string{"version"})
+	if err := root.ExecuteContext(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if opts.ReceiptSigner != "sigstore" || opts.IDToken != "id-token" {
+		t.Fatalf("options %+v", opts)
+	}
+	if _, set := os.LookupEnv("SIGSTORE_ID_TOKEN"); set {
+		t.Error("SIGSTORE_ID_TOKEN is still in the environment")
+	}
+	if opts.Sigstore != nil {
+		t.Error("a released build has a Sigstore source other than the public one")
 	}
 }

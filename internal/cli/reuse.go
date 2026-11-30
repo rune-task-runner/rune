@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"crypto/ed25519"
 	"fmt"
 	"slices"
 	"sync"
@@ -16,6 +15,8 @@ import (
 // Reuse of trusted receipts (spec 061): with --reuse-key, a [reuse] task is
 // not run when a receipt signed by one of those keys shows it passed,
 // recently, on exactly the files it would run on now, in the same context.
+// --reuse-identity and --reuse-identity-regexp trust keyless receipts the
+// same way (spec 062).
 
 // DefaultReuseMaxAge is the oldest receipt --reuse-key reuses when
 // --reuse-max-age is not given.
@@ -24,9 +25,10 @@ const DefaultReuseMaxAge = 24 * time.Hour
 // reuser decides, for each [reuse] task of one run, whether a trusted
 // receipt stands in for its body.
 type reuser struct {
-	// keys are the --reuse-key keys only: the key this machine signs with
-	// can be read by the bodies Rune runs, so it is never trusted here.
-	keys   []ed25519.PublicKey
+	// trust holds the --reuse-key keys and the reuse identities only: the
+	// key this machine signs with can be read by the bodies Rune runs, so it
+	// is never trusted here.
+	trust  receipt.Trust
 	maxAge time.Duration
 	// overridden is set when the run overrode a variable on the command
 	// line: a receipt records no value to compare.
@@ -38,23 +40,37 @@ type reuser struct {
 	notes map[string][][]byte
 }
 
-// newReuser prepares reuse for a run, or returns nil when --reuse-key was not
+// newReuser prepares reuse for a run, or returns nil when no reuse trust was
 // given. receiptsOn says whether the Runefile sets receipts, and signer is
-// the run's receipt signer. A problem is a usage error, found before any
-// task runs.
+// the run's receipt signer. A problem is found before any task runs: a usage
+// error, or a command failure when the Sigstore trust root cannot be
+// fetched.
 func newReuser(opts Options, receiptsOn bool, signer *receiptSigner, overridden bool) (*reuser, error) {
-	if len(opts.ReuseKeys) == 0 {
+	ids, err := identityTrust("--reuse-", opts.ReuseIdentities, opts.ReuseIdentityRegexps, opts.ReuseIssuer)
+	if err != nil {
+		return nil, err
+	}
+	flag := firstReuseFlag(opts)
+	if flag == "" {
 		return nil, nil
 	}
 	// A receipt's files hold the Runefile that wrote it, so without the
 	// setting here no receipt can match.
 	if !receiptsOn || signer == nil {
-		return nil, usagef(`--reuse-key: the Runefile does not set receipts, so no receipt can be reused; add "set receipts"`)
+		return nil, usagef(`%s: the Runefile does not set receipts, so no receipt can be reused; add "set receipts"`, flag)
 	}
 	if signer.repo == nil {
-		return nil, usagef("--reuse-key: no git repository could be opened for the Runefile, so no receipt can match its files")
+		return nil, usagef("%s: no git repository could be opened for the Runefile, so no receipt can match its files", flag)
 	}
 	keys, err := publicKeyFiles("--reuse-key", opts.ReuseKeys)
+	if err != nil {
+		return nil, err
+	}
+	idFlag := "--reuse-identity"
+	if len(opts.ReuseIdentities) == 0 {
+		idFlag = "--reuse-identity-regexp"
+	}
+	trust, err := trustOf(opts.ctx(), opts, keys, ids, opts.ReuseIssuer, idFlag)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +78,21 @@ func newReuser(opts Options, receiptsOn bool, signer *receiptSigner, overridden 
 	if maxAge <= 0 {
 		maxAge = DefaultReuseMaxAge
 	}
-	return &reuser{keys: keys, maxAge: maxAge, overridden: overridden}, nil
+	return &reuser{trust: trust, maxAge: maxAge, overridden: overridden}, nil
+}
+
+// firstReuseFlag names the first kind of reuse trust given, for messages, or
+// "" when none was.
+func firstReuseFlag(opts Options) string {
+	switch {
+	case len(opts.ReuseKeys) > 0:
+		return "--reuse-key"
+	case len(opts.ReuseIdentities) > 0:
+		return "--reuse-identity"
+	case len(opts.ReuseIdentityRegexps) > 0:
+		return "--reuse-identity-regexp"
+	}
+	return ""
 }
 
 // noteLines are the lines of the receipts notes of every commit whose tree
@@ -156,7 +186,7 @@ func (e *engine) tryReuse(task *ast.Task, params eval.Args, run *receiptRun, inp
 		e.notReused(task, "the declared outputs could not be read: "+err.Error())
 		return false
 	}
-	v := receipt.Reuse(cands, u.keys, want)
+	v := receipt.Reuse(cands, u.trust, want)
 	if !v.Verified {
 		e.notReused(task, reuseReasonText(v, want.Now, u.maxAge))
 		return false

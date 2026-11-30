@@ -80,12 +80,15 @@ func printKeyCreated(w io.Writer, key ed25519.PrivateKey) {
 	fmt.Fprintf(w, "receipts: created signing key %s (%s)\n", filepath.Join(dir, receipt.KeyFile), receipt.KeyID(key.Public().(ed25519.PublicKey)))
 }
 
-// receiptSigner is what every receipt of one load shares: the key, the
-// project's place in its repository and the files the load read.
+// receiptSigner is what every receipt of one load shares: the way it signs,
+// the project's place in its repository and the files the load read.
 type receiptSigner struct {
-	key  ed25519.PrivateKey
-	dir  string // the project's receipts directory
-	root string // the Runefile's directory
+	// Exactly one of key and keyless is set: keyless when
+	// RUNE_RECEIPT_SIGNER=sigstore (spec 062).
+	key     ed25519.PrivateKey
+	keyless *receipt.Keyless
+	dir     string // the project's receipts directory
+	root    string // the Runefile's directory
 	// repo is nil outside a repository. prefix is the Runefile's directory
 	// relative to the top, "" or ending in "/"; exclude is its .rune.
 	repo      *receipt.Repo
@@ -100,23 +103,34 @@ type receiptSigner struct {
 
 type loadedFile struct{ path, sha256 string }
 
-// newReceiptSigner prepares the signer of a load. A key that cannot be had
-// is an error, and no body may run then (spec 060 FR-021).
+// newReceiptSigner prepares the signer of a load. A key, or with keyless
+// signing a certificate, that cannot be had is an error, and no body may run
+// then (spec 060 FR-021, spec 062 FR-005).
 func newReceiptSigner(ctx context.Context, opts Options, runefile string, loaded []string, mask func(string) string) (*receiptSigner, error) {
-	key, _, created, err := signingKey(opts, true)
+	keyless, err := signerMode(opts)
 	if err != nil {
 		return nil, err
 	}
-	if created {
-		printKeyCreated(opts.Stderr, key)
-	}
 	root := filepath.Dir(runefile)
 	s := &receiptSigner{
-		key:     key,
 		dir:     receipt.Dir(root),
 		root:    root,
 		project: filepath.Base(runefile),
 		rune:    receipt.RuneInfo{Version: opts.Version, Commit: opts.Commit, OS: runtime.GOOS, Arch: runtime.GOARCH},
+	}
+	if keyless {
+		if s.keyless, err = newKeyless(ctx, opts); err != nil {
+			return nil, err
+		}
+	} else {
+		key, _, created, err := signingKey(opts, true)
+		if err != nil {
+			return nil, err
+		}
+		if created {
+			printKeyCreated(opts.Stderr, key)
+		}
+		s.key = key
 	}
 	repo, err := receipt.OpenRepo(ctx, root)
 	switch {
@@ -422,7 +436,7 @@ func (e *engine) finishReceipt(r *receiptRun, runErr error) {
 		}
 		rc.Outputs = outputs
 	}
-	if err := writeReceipt(s, rc); err != nil {
+	if err := writeReceipt(e.ctx, s, rc); err != nil {
 		e.Warnf("receipt for %s not written: %v", r.task.Name, err)
 		return
 	}
@@ -452,13 +466,19 @@ func (rec *recorder) remember(e *engine, r *receiptRun, runErr error) {
 	}
 }
 
-func writeReceipt(s *receiptSigner, rc receipt.Receipt) error {
+func writeReceipt(ctx context.Context, s *receiptSigner, rc receipt.Receipt) error {
 	statement, err := receipt.Statement(rc)
 	if err != nil {
 		return err
 	}
-	line, err := receipt.Sign(s.key, statement)
-	if err != nil {
+	var line []byte
+	if s.keyless != nil {
+		// An interrupted run is recorded too; each request to Sigstore is
+		// bounded by its own timeout.
+		if line, err = s.keyless.Sign(context.WithoutCancel(ctx), statement); err != nil {
+			return fmt.Errorf("keyless signing: %w", err)
+		}
+	} else if line, err = receipt.Sign(s.key, statement); err != nil {
 		return err
 	}
 	return receipt.Write(s.dir, rc.ID, line)

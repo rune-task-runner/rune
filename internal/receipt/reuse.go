@@ -1,7 +1,6 @@
 package receipt
 
 import (
-	"crypto/ed25519"
 	"slices"
 	"time"
 )
@@ -39,12 +38,12 @@ type Want struct {
 }
 
 // Reuse picks the receipt that lets a run of want.Task be skipped: signed by
-// a trusted key, of a pass on exactly want.Tree, recent, and recorded in the
+// a trusted key or identity, of a pass on exactly want.Tree, recent, and recorded in the
 // same context. Without one, the verdict has the reason of the most relevant
 // candidate, as Evaluate's does. A candidate that is not a receipt is passed
 // over.
-func Reuse(cands []Candidate, trusted []ed25519.PublicKey, want Want) Verdict {
-	byTask, _ := judgeAll(cands, trusted, want.Project, "", want.Tree)
+func Reuse(cands []Candidate, trust Trust, want Want) Verdict {
+	byTask, _ := judgeAll(cands, trust, want.Project, "", want.Tree)
 	js := byTask[want.Task]
 	for i := range js {
 		if js[i].reason == "" {

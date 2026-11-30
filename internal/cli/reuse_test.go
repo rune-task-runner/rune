@@ -81,7 +81,7 @@ func TestNewReuser(t *testing.T) {
 		t.Fatalf("no keys: %v %v", u, err)
 	}
 	u, err := newReuser(Options{ReuseKeys: []string{keyFile, keyFile}}, true, signer, true)
-	if err != nil || len(u.keys) != 2 || u.maxAge != DefaultReuseMaxAge || !u.overridden {
+	if err != nil || len(u.trust.Keys) != 2 || u.maxAge != DefaultReuseMaxAge || !u.overridden {
 		t.Fatalf("reuser %+v %v", u, err)
 	}
 	if u, _ := newReuser(Options{ReuseKeys: []string{keyFile}, ReuseMaxAge: time.Hour}, true, signer, false); u.maxAge != time.Hour {
@@ -449,5 +449,107 @@ func TestTryReuseUncoveredRunefile(t *testing.T) {
 	}
 	if got := stderr.String(); got != "not reused: check (the Runefile or an import is outside the repository or ignored: ../shared.rune)\n" {
 		t.Fatalf("stderr %q", got)
+	}
+}
+
+// Spec 062: identity flags turn reuse on as --reuse-key does; their usage
+// errors come first and name the flag; the trust root is fetched before any
+// task.
+func TestNewReuserIdentities(t *testing.T) {
+	dir := reuseProject(t, reuseRunefile)
+	repo, err := receipt.OpenRepo(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := &receiptSigner{repo: repo}
+	_, keyless := testAuthority(t)
+	ids := Options{Sigstore: keyless.Sigstore, ReuseIdentities: []string{testIdentity}, ReuseIssuer: testIssuer}
+	u, err := newReuser(ids, true, signer, false)
+	if err != nil || len(u.trust.Identities) != 1 || u.trust.Issuer != testIssuer || u.trust.Root == nil || u.trust.Keys != nil {
+		t.Fatalf("reuser %+v %v", u, err)
+	}
+	patterns := Options{Sigstore: keyless.Sigstore, ReuseIdentityRegexps: []string{".*"}, ReuseIssuer: testIssuer}
+	for name, c := range map[string]struct {
+		opts   Options
+		on     bool
+		signer *receiptSigner
+		want   string
+	}{
+		"receipts off":                   {ids, false, nil, `--reuse-identity: the Runefile does not set receipts, so no receipt can be reused; add "set receipts"`},
+		"receipts off, only a pattern":   {patterns, false, nil, `--reuse-identity-regexp: the Runefile does not set receipts`},
+		"no repository":                  {ids, true, &receiptSigner{}, "--reuse-identity: no git repository could be opened"},
+		"no issuer, before receipts":     {Options{ReuseIdentities: []string{"a"}}, false, nil, "--reuse-issuer is required with --reuse-identity and --reuse-identity-regexp"},
+		"only an issuer":                 {Options{ReuseIssuer: testIssuer}, true, signer, "--reuse-issuer needs --reuse-identity or --reuse-identity-regexp"},
+		"a bad pattern":                  {Options{ReuseIdentityRegexps: []string{"("}, ReuseIssuer: testIssuer}, true, signer, "--reuse-identity-regexp (: "},
+		"a key file before the identity": {Options{ReuseKeys: []string{filepath.Join(dir, "missing.pub")}, ReuseIdentities: []string{"a"}, ReuseIssuer: testIssuer}, false, nil, "--reuse-key: the Runefile does not set receipts"},
+	} {
+		_, err := newReuser(c.opts, c.on, c.signer, false)
+		if CodeFor(err) != ExitUsage || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	offline := ids
+	offline.Sigstore = func(context.Context, bool) (*receipt.Sigstore, error) { return nil, errors.New("offline") }
+	var cf *CommandFailure
+	if _, err := newReuser(offline, true, signer, false); !errors.As(err, &cf) || err.Error() != "--reuse-identity: the Sigstore trust root could not be fetched: offline" {
+		t.Fatalf("offline: %v", err)
+	}
+}
+
+// Spec 062: a keyless receipt is reused for its trusted identity, refused
+// for another, and keys and identities trust together.
+func TestReuseKeyless(t *testing.T) {
+	dir := reuseProject(t, reuseRunefile)
+	a, keyless := testAuthority(t)
+	if stderr, err := runReceipts(t, dir, keyless, "check"); err != nil {
+		t.Fatalf("record: %v\n%s", err, stderr)
+	}
+	first := readKeyless(t, dir, identityTrusted(t, a))[0]
+	trusting := Options{Sigstore: keyless.Sigstore, ReuseIdentities: []string{testIdentity}, ReuseIssuer: testIssuer}
+	stderr, err := runReceipts(t, dir, trusting, "check")
+	// The reusing run signs its own receipt with this machine's key, which it
+	// creates first.
+	want := "reused: check (receipt " + first.ID + ", signed by " + testIdentity + ")\n"
+	if err != nil || runs(t, dir) != 1 || !strings.HasSuffix(stderr, want) || strings.Count(stderr, "reused:") != 1 {
+		t.Fatalf("trusted identity: runs %d stderr %q %v, want %q", runs(t, dir), stderr, err, want)
+	}
+	// Only the keyless receipt, without the newer receipt of the reuse,
+	// which the local key signed.
+	stored, err := receipt.List(receipt.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range stored {
+		if s.Name != first.ID+".json" {
+			if err := os.Remove(filepath.Join(receipt.Dir(dir), s.Name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	other := trusting
+	other.ReuseIdentities = []string{testIdentity + "x"}
+	stderr, err = runReceipts(t, dir, other, "check")
+	if err != nil || runs(t, dir) != 2 || !strings.Contains(stderr, "not reused: check (signed by an untrusted identity "+testIdentity+" (issuer "+testIssuer+"))") {
+		t.Fatalf("another identity: runs %d stderr %q %v", runs(t, dir), stderr, err)
+	}
+
+	// With --reuse-key and --reuse-identity both, either kind counts.
+	both := trusting
+	both.ReuseKeys = []string{publicKeyFile(t, localPublicKey(t))}
+	if err := os.RemoveAll(receipt.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	recorded(t, dir, "check")
+	if stderr, err := runReceipts(t, dir, both, "check"); err != nil || runs(t, dir) != 3 || !strings.HasPrefix(stderr, "reused: check (") {
+		t.Fatalf("a keyed receipt with both: runs %d stderr %q %v", runs(t, dir), stderr, err)
+	}
+	if err := os.RemoveAll(receipt.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runReceipts(t, dir, keyless, "check"); err != nil {
+		t.Fatal(err)
+	}
+	if stderr, err := runReceipts(t, dir, both, "check"); err != nil || runs(t, dir) != 4 || !strings.HasSuffix(stderr, "signed by "+testIdentity+")\n") {
+		t.Fatalf("a keyless receipt with both: runs %d stderr %q %v", runs(t, dir), stderr, err)
 	}
 }

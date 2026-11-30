@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"os"
@@ -160,5 +161,35 @@ func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Spec 062: attach takes keyless receipts for a trusted identity only.
+func TestAttachKeyless(t *testing.T) {
+	for _, name := range []string{"GIT_COMMITTER_NAME", "GIT_AUTHOR_NAME"} {
+		t.Setenv(name, "t")
+	}
+	for _, name := range []string{"GIT_COMMITTER_EMAIL", "GIT_AUTHOR_EMAIL"} {
+		t.Setenv(name, "t@example.com")
+	}
+	dir := receiptProject(t, verifyRunefile, map[string]string{"a.txt": "a\n"}, true)
+	_, keyless := testAuthority(t)
+	if _, err := runReceipts(t, dir, keyless, "build"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runAttach(t, dir, Options{}, AttachFlags{}); CodeFor(err) != 1 || !strings.Contains(err.Error(), " to attach") {
+		t.Fatalf("no identity trusted: %v", err)
+	}
+	flags := AttachFlags{Identities: []string{testIdentity}, Issuer: testIssuer}
+	stderr, err := runAttach(t, dir, Options{Sigstore: keyless.Sigstore}, flags)
+	if err != nil || !strings.Contains(stderr, "attached 1 receipts to ") || len(noteLines(t, dir, "HEAD")) != 1 {
+		t.Fatalf("trusted identity: %v %q", err, stderr)
+	}
+	if _, err := runAttach(t, dir, Options{}, AttachFlags{Issuer: testIssuer}); CodeFor(err) != ExitUsage {
+		t.Fatalf("an issuer alone: %v", err)
+	}
+	offline := Options{Sigstore: func(context.Context, bool) (*receipt.Sigstore, error) { return nil, errors.New("offline") }}
+	if _, err := runAttach(t, dir, offline, flags); CodeFor(err) != 1 || err.Error() != "receipt attach: the Sigstore trust root could not be fetched: offline" {
+		t.Fatalf("offline: %v", err)
 	}
 }

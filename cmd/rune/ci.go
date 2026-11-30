@@ -119,8 +119,9 @@ record are written to DIR/bundle.tar.
 
 --key prints the cache key of a [cache] task, key=..., and runs nothing.
 
---reuse-key and --reuse-max-age skip a [reuse] task that a trusted receipt
-shows passed on exactly these files, as on the command line.
+--reuse-key, --reuse-identity, --reuse-identity-regexp, --reuse-issuer and
+--reuse-max-age skip a [reuse] task that a trusted receipt shows passed on
+exactly these files, as on the command line.
 
 Exit status: as 'rune TASK' exits, 2 for a usage error, and 1 when a bundle
 cannot be read or written.`,

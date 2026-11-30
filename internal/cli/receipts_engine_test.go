@@ -11,7 +11,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	protobundle "github.com/sigstore/protobuf-specs/gen/pb-go/bundle/v1"
+	"github.com/sigstore/sigstore-go/pkg/sign"
 
 	"github.com/rune-task-runner/rune/internal/receipt"
 )
@@ -80,7 +84,7 @@ func readReceipts(t *testing.T, dir string, trusted ...ed25519.PublicKey) []rece
 	}
 	var out []receipt.Receipt
 	for _, s := range stored {
-		payload, _, err := receipt.Open(s.Data, trusted)
+		payload, _, err := receipt.Open(s.Data, receipt.Trust{Keys: trusted})
 		if err != nil {
 			t.Fatalf("%s: %v", s.Name, err)
 		}
@@ -436,7 +440,125 @@ func TestEngineReceiptHelpers(t *testing.T) {
 
 func TestWriteReceiptWithoutSubject(t *testing.T) {
 	s := &receiptSigner{dir: t.TempDir()}
-	if err := writeReceipt(s, receipt.Receipt{ID: "x", Task: "t", Project: "Runefile"}); err == nil {
+	if err := writeReceipt(context.Background(), s, receipt.Receipt{ID: "x", Task: "t", Project: "Runefile"}); err == nil {
 		t.Fatal("a receipt with no snapshot and no Runefile digest was written")
+	}
+}
+
+// readKeyless opens every receipt of the project as a keyless receipt for
+// the test identity.
+func readKeyless(t *testing.T, dir string, trust receipt.Trust) []receipt.Receipt {
+	t.Helper()
+	stored, err := receipt.List(receipt.Dir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []receipt.Receipt
+	for _, s := range stored {
+		if !bytes.HasPrefix(s.Data, []byte(`{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"`)) {
+			t.Fatalf("%s is not a bundle line: %.80s", s.Name, s.Data)
+		}
+		payload, signer, err := receipt.Open(s.Data, trust)
+		if err != nil {
+			t.Fatalf("%s: %v", s.Name, err)
+		}
+		if signer.ID != testIdentity || signer.Issuer != testIssuer {
+			t.Fatalf("%s: signer %+v", s.Name, signer)
+		}
+		rc, err := receipt.ParseStatement(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, rc)
+	}
+	return out
+}
+
+// failFirstLog fails the first entry it is asked for, then logs as log does.
+type failFirstLog struct {
+	sign.Transparency
+	failed *atomic.Bool
+}
+
+func (l failFirstLog) GetTransparencyLogEntry(ctx context.Context, pem []byte, b *protobundle.Bundle) error {
+	if l.failed.CompareAndSwap(false, true) {
+		return errors.New("the log is down")
+	}
+	return l.Transparency.GetTransparencyLogEntry(ctx, pem, b)
+}
+
+// Spec 062: keyless signing signs every receipt for the job's identity, a
+// receipt the log refuses is a warning and no line, and without a token no
+// body runs.
+func TestKeylessReceipts(t *testing.T) {
+	const runefile = "set receipts\n\nbuild:\n    @echo built\n\ntest: build\n    @echo ok > ran.txt\n"
+	dir := receiptProject(t, runefile, map[string]string{".gitignore": "ran.txt\n"}, true)
+	a, opts := testAuthority(t)
+	opts.Version, opts.Commit = "1.2.3", "abc"
+	stderr, err := runReceipts(t, dir, opts, "test")
+	if err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	if strings.Contains(stderr, "created signing key") {
+		t.Fatalf("a key was created: %s", stderr)
+	}
+	list := readKeyless(t, dir, identityTrusted(t, a))
+	if len(list) != 2 || receiptOf(t, list, "test").Status != receipt.StatusPassed {
+		t.Fatalf("receipts %+v", list)
+	}
+
+	// The log refuses the first receipt of this run: build's.
+	if err := os.RemoveAll(receipt.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	flaky := opts
+	flaky.Sigstore = sigstoreFrom(t, a, failFirstLog{Transparency: a.Log(), failed: &atomic.Bool{}})
+	stderr, err = runReceipts(t, dir, flaky, "test")
+	if err != nil {
+		t.Fatalf("a log failure changed the run's result: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(stderr, "receipt for build not written: keyless signing: ") {
+		t.Fatalf("no warning: %s", stderr)
+	}
+	if list := readKeyless(t, dir, identityTrusted(t, a)); len(list) != 1 || list[0].Task != "test" {
+		t.Fatalf("receipts after the failure %+v", list)
+	}
+
+	// No token: the run stops before any body.
+	if err := os.Remove(filepath.Join(dir, "ran.txt")); err != nil {
+		t.Fatal(err)
+	}
+	noToken := opts
+	noToken.IDToken = ""
+	_, err = runReceipts(t, dir, noToken, "test")
+	if CodeFor(err) != ExitUsage || !strings.Contains(err.Error(), "keyless signing needs an identity token") {
+		t.Fatalf("no token: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a body ran without a token")
+	}
+}
+
+// Outside a repository a keyless receipt is signed as a keyed one is, with
+// the Runefile's digest as its subject; and the MCP adapter signs
+// keylessly too.
+func TestKeylessReceiptsElsewhere(t *testing.T) {
+	dir := receiptProject(t, "set receipts\n\nbuild:\n    @echo built\n", map[string]string{}, false)
+	a, opts := testAuthority(t)
+	if stderr, err := runReceipts(t, dir, opts, "build"); err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	list := readKeyless(t, dir, identityTrusted(t, a))
+	if len(list) != 1 || list[0].Source != nil {
+		t.Fatalf("receipts outside a repository %+v", list)
+	}
+
+	opts.Stderr = &bytes.Buffer{}
+	adapter, _, err := loadMCPAdapter(context.Background(), opts, filepath.Join(dir, "Runefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adapter.receipts == nil || adapter.receipts.keyless == nil {
+		t.Fatal("the MCP adapter does not sign keylessly")
 	}
 }

@@ -198,7 +198,7 @@ func execute(opts Options, runefile string, args []string) error {
 
 	// Receipts are prepared before anything runs: a signing key that cannot
 	// be had stops the run here (spec 060).
-	if settings.Receipts && plan == planRun {
+	if settings.Receipts && plan == planRun && !opts.noBody {
 		signer, err := newReceiptSigner(eng.ctx, mopts, runefile, rec.found(), eng.maskFunc())
 		if err != nil {
 			return &UsageError{Err: maskErr(err, set)}
@@ -211,7 +211,7 @@ func execute(opts Options, runefile string, args []string) error {
 	}
 	// Reuse needs the signer's repository, and its keys are checked before
 	// anything runs (spec 061). Plan modes run no body to skip.
-	if plan == planRun {
+	if plan == planRun && !opts.noBody {
 		if eng.reuse, err = newReuser(opts, settings.Receipts, eng.receiptSigner(), len(overrides) > 0); err != nil {
 			return err
 		}

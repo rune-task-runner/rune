@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rune-task-runner/rune/internal/ci"
+	"github.com/rune-task-runner/rune/internal/receipt"
 )
 
 // ciDiamond has sentinel bodies: a file a body writes shows that it ran.
@@ -588,6 +589,25 @@ func TestCIRunKeyIgnoresReuseKey(t *testing.T) {
 	}
 	if !keyLine.MatchString(out.String()) {
 		t.Fatalf("stdout = %q", out.String())
+	}
+}
+
+// --key signs no receipt, so with set receipts it prepares no signer: keyless
+// signing without a token, or reuse identities without an issuer, do not
+// stop it, and no receipt is written.
+func TestCIRunKeyPreparesNoSigner(t *testing.T) {
+	dir := ciProject(t, map[string]string{"Runefile": "set receipts\n\n" + ciRunfile, "src/a": "1"})
+	opts, out, errb := ciOpts(dir)
+	opts.ReceiptSigner = SignerSigstore
+	opts.ReuseIdentities = []string{"a"}
+	if err := CIRun(opts, CIRunFlags{Key: true}, []string{"build"}); err != nil {
+		t.Fatalf("%v %s", err, errb.String())
+	}
+	if !keyLine.MatchString(out.String()) {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	if fileExists(receipt.Dir(dir)) {
+		t.Error("--key wrote receipts")
 	}
 }
 

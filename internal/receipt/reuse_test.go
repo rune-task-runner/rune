@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/rune-task-runner/rune/internal/receipt/sigstoretest"
 )
 
 // wanted is the context in which passing(...) receipts qualify.
@@ -25,7 +27,7 @@ func wanted() Want {
 func reuse(t *testing.T, want Want, cands ...Candidate) Verdict {
 	t.Helper()
 	key := testKey(t, 1)
-	return Reuse(cands, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}, want)
+	return Reuse(cands, Trust{Keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}, want)
 }
 
 func TestReuseQualifies(t *testing.T) {
@@ -172,5 +174,29 @@ func TestReuseMostRelevantReason(t *testing.T) {
 	v = reuse(t, wanted(), local(signed(t, key, elsewhere)))
 	if v.Reason != ReasonDifferentSnap {
 		t.Fatalf("else the newest: %+v", v)
+	}
+}
+
+func TestReuseKeyless(t *testing.T) {
+	a, tr := authority(t)
+	st, err := Statement(passing("k", t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := keyless(t, a, st, sigstoretest.SignOptions{Issuer: ghIssuer, Subject: ghMain})
+	v := Reuse([]Candidate{local(line)}, keylessTrust(tr), wanted())
+	if !v.Verified || v.Receipt.ID != "k" || v.Receipt.Signer != ghMain || v.Receipt.Issuer != ghIssuer {
+		t.Fatalf("verdict %+v %+v", v, v.Receipt)
+	}
+}
+
+func TestReuseKeylessRefusals(t *testing.T) {
+	for name, c := range keylessRefusals(t, passing("k", t0)) {
+		t.Run(name, func(t *testing.T) {
+			v := Reuse([]Candidate{local(c.line)}, c.trust, wanted())
+			if v.Verified || v.Reason != c.reason || v.Receipt == nil {
+				t.Fatalf("verdict %+v, want %s", v, c.reason)
+			}
+		})
 	}
 }

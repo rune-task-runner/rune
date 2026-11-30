@@ -115,11 +115,11 @@ func (r *Repo) NotesForTree(ctx context.Context, tree string) ([][]byte, error) 
 // snapshotOf is the snapshot before the body that the receipt in line
 // names, unverified, or "" when line is not a receipt with one.
 func snapshotOf(line []byte) string {
-	_, payload, err := Decode(line)
+	e, err := readEnvelope(line)
 	if err != nil {
 		return ""
 	}
-	r, err := ParseStatement(payload)
+	r, err := ParseStatement(e.payload)
 	if err != nil || r.Source == nil {
 		return ""
 	}

@@ -35,15 +35,15 @@ func TestSignOpenRoundTrip(t *testing.T) {
 	if err != nil || !bytes.Equal(line, again) {
 		t.Fatalf("signing is not deterministic: %q vs %q", line, again)
 	}
-	payload, keyID, err := Open(line, []ed25519.PublicKey{testKey(t, 2).Public().(ed25519.PublicKey), key.Public().(ed25519.PublicKey)})
+	payload, signer, err := Open(line, Trust{Keys: []ed25519.PublicKey{testKey(t, 2).Public().(ed25519.PublicKey), key.Public().(ed25519.PublicKey)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(payload) != `{"a":1}` {
 		t.Fatalf("payload %q", payload)
 	}
-	if keyID != KeyID(key.Public().(ed25519.PublicKey)) {
-		t.Fatalf("key id %q", keyID)
+	if signer != (Signer{ID: KeyID(key.Public().(ed25519.PublicKey))}) {
+		t.Fatalf("signer %+v", signer)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestOpenRejectsTampering(t *testing.T) {
 		"payloadType": mutate(t, line, func(e *Envelope) { e.PayloadType = "application/vnd.in-toto+jsoN" }),
 	}
 	for name, bad := range cases {
-		if _, _, err := Open(bad, trusted); !errors.Is(err, ErrBadSignature) {
+		if _, _, err := Open(bad, Trust{Keys: trusted}); !errors.Is(err, ErrBadSignature) {
 			t.Errorf("%s: err = %v, want ErrBadSignature", name, err)
 		}
 	}
@@ -91,10 +91,10 @@ func TestOpenUnknownSigner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Open(line, []ed25519.PublicKey{testKey(t, 2).Public().(ed25519.PublicKey)}); !errors.Is(err, ErrUnknownSigner) {
+	if _, _, err := Open(line, Trust{Keys: []ed25519.PublicKey{testKey(t, 2).Public().(ed25519.PublicKey)}}); !errors.Is(err, ErrUnknownSigner) {
 		t.Fatalf("err = %v, want ErrUnknownSigner", err)
 	}
-	if _, _, err := Open(line, nil); !errors.Is(err, ErrUnknownSigner) {
+	if _, _, err := Open(line, Trust{}); !errors.Is(err, ErrUnknownSigner) {
 		t.Fatalf("no trusted keys: err = %v, want ErrUnknownSigner", err)
 	}
 }
@@ -107,7 +107,7 @@ func TestOpenSignedOtherPayloadType(t *testing.T) {
 		KeyID: KeyID(key.Public().(ed25519.PublicKey)), Sig: base64.StdEncoding.EncodeToString(sig),
 	}}}
 	line, _ := json.Marshal(env)
-	if _, _, err := Open(line, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}); !errors.Is(err, ErrMalformed) {
+	if _, _, err := Open(line, Trust{Keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("err = %v, want ErrMalformed", err)
 	}
 }
@@ -131,7 +131,7 @@ func TestDecodeMalformed(t *testing.T) {
 		if _, _, err := Decode(bad); !errors.Is(err, ErrMalformed) {
 			t.Errorf("Decode %s: err = %v, want ErrMalformed", name, err)
 		}
-		if _, _, err := Open(bad, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}); !errors.Is(err, ErrMalformed) {
+		if _, _, err := Open(bad, Trust{Keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}); !errors.Is(err, ErrMalformed) {
 			t.Errorf("Open %s: err = %v, want ErrMalformed", name, err)
 		}
 	}

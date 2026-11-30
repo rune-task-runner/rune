@@ -46,7 +46,10 @@ func newReceiptKeyCmd(opts *cli.Options) *cobra.Command {
 RUNE_RECEIPT_KEY when it is set, else this machine's local key, which is
 created when there is none. Its key ID and source go to standard error.
 
-Give the public key to whoever verifies your receipts: rune verify --key FILE.`,
+Give the public key to whoever verifies your receipts: rune verify --key FILE.
+
+With RUNE_RECEIPT_SIGNER=sigstore receipts are signed keylessly, with no key
+to print, and this is a usage error: trust the job's identity instead.`,
 		Example: `  rune receipt key > me.pub
   RUNE_RECEIPT_KEY="$(cat ci.pem)" rune receipt key > ci.pub`,
 		Args: cobra.NoArgs,
@@ -63,16 +66,20 @@ func newReceiptAttachCmd(opts *cli.Options) *cobra.Command {
 		Short: "Add the receipts of a revision to its note in refs/notes/rune-receipts",
 		Long: `Add to the note of REVISION's commit (default HEAD), under
 refs/notes/rune-receipts, every receipt in .rune/receipts/ that ran on exactly
-that revision's files and that a trusted key signed. The note keeps one
-receipt per line, sorted, each once. The commit and other notes do not change.
+that revision's files and that a trusted key signed, or that was signed
+keylessly for an identity given with --identity or --identity-regexp and
+--issuer. The note keeps one receipt per line, sorted, each once. The commit
+and other notes do not change.
 
 Share the notes with: git push origin refs/notes/rune-receipts
 
 Exit status: 0 when receipts are attached or already there, 1 when no receipt
-ran on the revision's files or git could not write the note, 2 for a usage
-error.`,
+ran on the revision's files, git could not write the note or the Sigstore
+trust root cannot be fetched, 2 for a usage error.`,
 		Example: `  rune receipt attach
-  rune receipt attach --key ci.pub v1.2.0`,
+  rune receipt attach --key ci.pub v1.2.0
+  rune receipt attach --issuer https://token.actions.githubusercontent.com \
+    --identity "https://github.com/$GITHUB_WORKFLOW_REF"`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := fileFlag(cmd, opts); err != nil {
@@ -84,5 +91,6 @@ error.`,
 	f := cmd.Flags()
 	f.StringVarP(&opts.File, "file", "f", "", "use this Runefile instead of the one found from the working directory")
 	f.StringArrayVar(&flags.Keys, "key", nil, "also accept receipts signed by the public keys (PEM) in this file; repeatable")
+	identityFlags(f, &flags.Identities, &flags.IdentityRegexps, &flags.Issuer)
 	return cmd
 }

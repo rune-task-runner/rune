@@ -3,7 +3,6 @@ package receipt
 import (
 	"bytes"
 	"cmp"
-	"crypto/ed25519"
 	"errors"
 	"slices"
 	"strings"
@@ -46,14 +45,16 @@ type Candidate struct {
 
 // Summary is what a verdict shows of the receipt it comes from.
 type Summary struct {
-	ID         string    `json:"id"`
-	Origin     string    `json:"origin"`
-	Status     string    `json:"status"`
-	ExitCode   *int      `json:"exitCode,omitempty"`
-	Arguments  []Arg     `json:"arguments"`
-	Channel    string    `json:"channel"`
-	Claims     *Claims   `json:"claims,omitempty"`
-	Signer     string    `json:"signer"`
+	ID        string  `json:"id"`
+	Origin    string  `json:"origin"`
+	Status    string  `json:"status"`
+	ExitCode  *int    `json:"exitCode,omitempty"`
+	Arguments []Arg   `json:"arguments"`
+	Channel   string  `json:"channel"`
+	Claims    *Claims `json:"claims,omitempty"`
+	Signer    string  `json:"signer"`
+	// Issuer is the OIDC issuer of a keyless receipt's signer (spec 062).
+	Issuer     string    `json:"issuer,omitempty"`
 	FinishedAt time.Time `json:"finishedAt"`
 	Commit     string    `json:"commit,omitempty"`
 	Dirty      bool      `json:"dirty"`
@@ -91,10 +92,10 @@ type judged struct {
 
 // Evaluate judges candidates as evidence that each task of project (its
 // Runefile's path from the top of the repository) passed on exactly the files
-// of commit, whose tree is tree. Only a receipt signed by a trusted key
-// counts. Each task gets one verdict, in the order given, each named once.
-func Evaluate(cands []Candidate, trusted []ed25519.PublicKey, project string, tasks []string, commit, tree string) ([]Verdict, []Problem) {
-	byTask, problems := judgeAll(cands, trusted, project, commit, tree)
+// of commit, whose tree is tree. Only a receipt signed by a trusted key or
+// identity counts. Each task gets one verdict, in the order given, each named once.
+func Evaluate(cands []Candidate, trust Trust, project string, tasks []string, commit, tree string) ([]Verdict, []Problem) {
+	byTask, problems := judgeAll(cands, trust, project, commit, tree)
 	var verdicts []Verdict
 	for _, task := range tasks {
 		if slices.ContainsFunc(verdicts, func(v Verdict) bool { return v.Task == task }) {
@@ -107,7 +108,7 @@ func Evaluate(cands []Candidate, trusted []ed25519.PublicKey, project string, ta
 
 // judgeAll judges each distinct candidate against tree and groups those of
 // project by task. A candidate that names no task is a problem.
-func judgeAll(cands []Candidate, trusted []ed25519.PublicKey, project, commit, tree string) (map[string][]judged, []Problem) {
+func judgeAll(cands []Candidate, trust Trust, project, commit, tree string) (map[string][]judged, []Problem) {
 	var problems []Problem
 	byTask := map[string][]judged{}
 	var seen [][]byte
@@ -117,7 +118,7 @@ func judgeAll(cands []Candidate, trusted []ed25519.PublicKey, project, commit, t
 			continue
 		}
 		seen = append(seen, line)
-		j, problem := judge(line, c.Origin, trusted, commit, tree)
+		j, problem := judge(line, c.Origin, trust, commit, tree)
 		if problem != "" {
 			problems = append(problems, Problem{Origin: c.Name, Reason: problem})
 			continue
@@ -134,15 +135,16 @@ func judgeAll(cands []Candidate, trusted []ed25519.PublicKey, project, commit, t
 
 // judge reads one envelope. A problem is returned for one that names no
 // task: unreadable, or not a receipt.
-func judge(line []byte, origin string, trusted []ed25519.PublicKey, commit, tree string) (judged, string) {
-	env, payload, err := Decode(line)
-	// Open checks the payload type only after the signature, and would call
-	// a signed envelope of another type a bad signature.
-	if err != nil || env.PayloadType != PayloadType {
+func judge(line []byte, origin string, trust Trust, commit, tree string) (judged, string) {
+	e, err := readEnvelope(line)
+	// The payload type is checked here rather than after the signature, as
+	// Open does, so that a signed envelope of another type is a problem
+	// rather than a bad signature.
+	if err != nil || e.payloadType != PayloadType {
 		return judged{}, ReasonMalformed
 	}
-	_, keyID, sigErr := Open(line, trusted)
-	r, err := ParseStatement(payload)
+	sigErr := trust.check(e)
+	r, err := ParseStatement(e.payload)
 	if err != nil {
 		switch {
 		case errors.Is(sigErr, ErrUnknownSigner):
@@ -152,7 +154,7 @@ func judge(line []byte, origin string, trusted []ed25519.PublicKey, commit, tree
 		}
 		return judged{}, ReasonMalformed
 	}
-	j := judged{r: r, sum: summarize(r, origin, keyID, commit)}
+	j := judged{r: r, sum: summarize(r, origin, e.signer, commit)}
 	j.matches = r.Source != nil && r.Source.Before == tree
 	switch {
 	case errors.Is(sigErr, ErrUnknownSigner):
@@ -193,10 +195,10 @@ func acceptance(r Receipt, tree string) string {
 	return ""
 }
 
-func summarize(r Receipt, origin, keyID, commit string) Summary {
+func summarize(r Receipt, origin string, signer Signer, commit string) Summary {
 	s := Summary{
 		ID: r.ID, Origin: origin, Status: r.Status, ExitCode: r.ExitCode, Arguments: r.Arguments,
-		Channel: r.Channel, Claims: r.Claims, Signer: keyID, FinishedAt: r.FinishedAt,
+		Channel: r.Channel, Claims: r.Claims, Signer: signer.ID, Issuer: signer.Issuer, FinishedAt: r.FinishedAt,
 		UncoveredInputs: len(r.UncoveredInputs), Outputs: r.Outputs,
 	}
 	if s.Arguments == nil {

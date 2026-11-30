@@ -25,6 +25,11 @@ import (
 type VerifyFlags struct {
 	Keys []string // --key, repeatable: files of trusted public keys
 	JSON bool     // --json
+	// Identities (--identity) and IdentityRegexps (--identity-regexp),
+	// repeatable, and Issuer (--issuer) trust keyless receipts (spec 062).
+	Identities      []string
+	IdentityRegexps []string
+	Issuer          string
 }
 
 // VerifyTaskNote prints the note about a task named verify, when the
@@ -153,6 +158,10 @@ func Verify(opts Options, flags VerifyFlags, args []string) error {
 	if len(args) < 2 {
 		return usagef("rune verify needs a revision and the tasks that need evidence: rune verify REVISION TASK...")
 	}
+	ids, err := identityTrust("--", flags.Identities, flags.IdentityRegexps, flags.Issuer)
+	if err != nil {
+		return err
+	}
 	ctx := opts.ctx()
 	root, repo, exclude, project, err := receiptProjectRepo(ctx, opts)
 	if err != nil {
@@ -162,7 +171,11 @@ func Verify(opts Options, flags VerifyFlags, args []string) error {
 	if err != nil {
 		return &UsageError{Err: err}
 	}
-	trusted, err := trustedKeys(opts, flags.Keys)
+	keys, err := trustedKeys(opts, flags.Keys)
+	if err != nil {
+		return err
+	}
+	trust, err := trustOf(ctx, opts, keys, ids, flags.Issuer, "verify")
 	if err != nil {
 		return err
 	}
@@ -170,7 +183,7 @@ func Verify(opts Options, flags VerifyFlags, args []string) error {
 	if err != nil {
 		return &CommandFailure{Err: fmt.Errorf("verify: %w", err)}
 	}
-	verdicts, problems := receipt.Evaluate(cands, trusted, project, args[1:], commit, tree)
+	verdicts, problems := receipt.Evaluate(cands, trust, project, args[1:], commit, tree)
 	matches, err := repo.WorktreeMatches(ctx, commit, exclude)
 	if err != nil {
 		return &CommandFailure{Err: fmt.Errorf("verify: %w", err)}
@@ -305,8 +318,14 @@ func reasonText(v receipt.Verdict, at string) string {
 	s := v.Receipt
 	switch v.Reason {
 	case receipt.ReasonUnknownSigner:
+		if s.Issuer != "" {
+			return "signed by an untrusted identity " + s.Signer + " (issuer " + s.Issuer + ")"
+		}
 		return "signed by an untrusted key " + s.Signer
 	case receipt.ReasonBadSignature:
+		if s.Issuer != "" {
+			return "the signature, certificate or transparency log entry does not verify"
+		}
 		return "the signature does not match the receipt"
 	case receipt.ReasonUnsupported:
 		return "its format version or status is not supported by this rune"
@@ -343,6 +362,11 @@ func reasonText(v receipt.Verdict, at string) string {
 // AttachFlags are the flags of `rune receipt attach`.
 type AttachFlags struct {
 	Keys []string // --key, repeatable: files of trusted public keys
+	// Identities, IdentityRegexps and Issuer trust keyless receipts, as on
+	// rune verify (spec 062).
+	Identities      []string
+	IdentityRegexps []string
+	Issuer          string
 }
 
 // ReceiptTaskNote prints the note about a task named receipt, when the
@@ -353,6 +377,13 @@ func ReceiptTaskNote(opts Options) { commandTaskNote(opts, "receipt") }
 // creating the local key when there is none and no CI key is set.
 func ReceiptKey(opts Options) error {
 	ReceiptTaskNote(opts)
+	keyless, err := signerMode(opts)
+	if err != nil {
+		return &UsageError{Err: err}
+	}
+	if keyless {
+		return usagef("RUNE_RECEIPT_SIGNER=sigstore signs without a key; trust the job's identity instead: rune verify --issuer URL --identity IDENTITY")
+	}
 	key, source, created, err := signingKey(opts, true)
 	if err != nil {
 		return &UsageError{Err: err}
@@ -369,8 +400,8 @@ func ReceiptKey(opts Options) error {
 }
 
 // ReceiptAttach adds the project's receipts bound to a revision, those whose
-// snapshots before and after are its tree and that a trusted key signed, to
-// the note of its commit (FR-037).
+// snapshots before and after are its tree and that a trusted key or identity
+// signed, to the note of its commit (FR-037).
 func ReceiptAttach(opts Options, flags AttachFlags, args []string) error {
 	ReceiptTaskNote(opts)
 	if len(args) > 1 {
@@ -379,6 +410,10 @@ func ReceiptAttach(opts Options, flags AttachFlags, args []string) error {
 	rev := "HEAD"
 	if len(args) == 1 {
 		rev = args[0]
+	}
+	ids, err := identityTrust("--", flags.Identities, flags.IdentityRegexps, flags.Issuer)
+	if err != nil {
+		return err
 	}
 	ctx := opts.ctx()
 	root, repo, _, _, err := receiptProjectRepo(ctx, opts)
@@ -389,7 +424,11 @@ func ReceiptAttach(opts Options, flags AttachFlags, args []string) error {
 	if err != nil {
 		return &UsageError{Err: err}
 	}
-	trusted, err := trustedKeys(opts, flags.Keys)
+	keys, err := trustedKeys(opts, flags.Keys)
+	if err != nil {
+		return err
+	}
+	trust, err := trustOf(ctx, opts, keys, ids, flags.Issuer, "receipt attach")
 	if err != nil {
 		return err
 	}
@@ -399,7 +438,7 @@ func ReceiptAttach(opts Options, flags AttachFlags, args []string) error {
 	}
 	var lines [][]byte
 	for _, s := range stored {
-		payload, _, err := receipt.Open(s.Data, trusted)
+		payload, _, err := receipt.Open(s.Data, trust)
 		if err != nil {
 			continue
 		}

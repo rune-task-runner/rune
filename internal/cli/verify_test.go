@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json"
@@ -296,6 +297,7 @@ func privatePEM(t *testing.T, key ed25519.PrivateKey) string {
 func TestReasonText(t *testing.T) {
 	s := &receipt.Summary{Signer: "SHA256:k", ExitCode: new(4), Reuses: "r1", Uncovered: "../x.rune", UncoveredInputs: 2}
 	bare := &receipt.Summary{}
+	keyless := &receipt.Summary{Signer: "https://github.com/a", Issuer: "https://token.example"}
 	cases := []struct {
 		reason string
 		sum    *receipt.Summary
@@ -317,6 +319,8 @@ func TestReasonText(t *testing.T) {
 		{receipt.ReasonUncoveredRunefile, s, "the Runefile or an import is outside the repository or ignored: ../x.rune"},
 		{receipt.ReasonUncoveredInputs, s, "2 declared inputs are ignored by git"},
 		{"something-new", s, "something-new"},
+		{receipt.ReasonUnknownSigner, keyless, "signed by an untrusted identity https://github.com/a (issuer https://token.example)"},
+		{receipt.ReasonBadSignature, keyless, "the signature, certificate or transparency log entry does not verify"},
 	}
 	for _, c := range cases {
 		if got := reasonText(receipt.Verdict{Reason: c.reason, Receipt: c.sum}, "abc1234"); got != c.want {
@@ -372,5 +376,52 @@ func TestPublicKeyFiles(t *testing.T) {
 		if !errors.As(err, &usage) || !strings.HasPrefix(err.Error(), "--reuse-key "+file+": ") {
 			t.Errorf("%s: err %v", name, err)
 		}
+	}
+}
+
+// Spec 062: keyless receipts verify for a trusted identity and issuer; with
+// none trusted they are untrusted and nothing is fetched; a trust root that
+// cannot be fetched gives no verdict.
+func TestVerifyKeyless(t *testing.T) {
+	dir := receiptProject(t, verifyRunefile, map[string]string{"a.txt": "a\n"}, true)
+	_, opts := testAuthority(t)
+	if stderr, err := runReceipts(t, dir, opts, "test"); err != nil {
+		t.Fatalf("run: %v\n%s", err, stderr)
+	}
+	head := short(gitOut(t, dir, "rev-parse", "HEAD"))
+	flags := VerifyFlags{Identities: []string{testIdentity}, Issuer: testIssuer}
+	stdout, stderr, err := runVerify(t, dir, Options{Sigstore: opts.Sigstore}, flags, "HEAD", "test")
+	if err != nil || !strings.Contains(stdout, "test: passed at "+head+" (cli, signed by "+testIdentity+")") {
+		t.Fatalf("trusted identity: %v\n%s%s", err, stdout, stderr)
+	}
+	patterned := VerifyFlags{IdentityRegexps: []string{`https://github\.com/acme/app/.*`}, Issuer: testIssuer, JSON: true}
+	stdout, _, err = runVerify(t, dir, Options{Sigstore: opts.Sigstore}, patterned, "HEAD", "test")
+	var report struct {
+		Tasks []struct {
+			Verified bool
+			Receipt  struct{ Signer, Issuer string }
+		}
+	}
+	if err != nil || json.Unmarshal([]byte(stdout), &report) != nil || !report.Tasks[0].Verified ||
+		report.Tasks[0].Receipt.Signer != testIdentity || report.Tasks[0].Receipt.Issuer != testIssuer {
+		t.Fatalf("pattern, JSON: %v\n%s", err, stdout)
+	}
+
+	never := Options{Sigstore: func(context.Context, bool) (*receipt.Sigstore, error) {
+		t.Error("the trust root was fetched with no identity trusted")
+		return nil, errors.New("no")
+	}}
+	stdout, _, err = runVerify(t, dir, never, VerifyFlags{}, "HEAD", "test")
+	if CodeFor(err) != 1 || !strings.Contains(stdout, "test: not verified: signed by an untrusted identity "+testIdentity+" (issuer "+testIssuer+")") {
+		t.Fatalf("nothing trusted: %v\n%s", err, stdout)
+	}
+
+	offline := Options{Sigstore: func(context.Context, bool) (*receipt.Sigstore, error) { return nil, errors.New("offline") }}
+	stdout, _, err = runVerify(t, dir, offline, flags, "HEAD", "test")
+	if CodeFor(err) != 1 || err.Error() != "verify: the Sigstore trust root could not be fetched: offline" || stdout != "" {
+		t.Fatalf("offline: %v\n%s", err, stdout)
+	}
+	if _, _, err := runVerify(t, dir, offline, VerifyFlags{Identities: []string{testIdentity}}, "HEAD", "test"); CodeFor(err) != ExitUsage {
+		t.Fatalf("no issuer: %v", err)
 	}
 }
