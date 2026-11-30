@@ -59,6 +59,10 @@ func newRootCmd(opts *cli.Options, version, commit string, upgrade upgradeFunc) 
 			if err := os.Unsetenv("RUNE_RECEIPT_KEY"); err != nil {
 				return err
 			}
+			if err := readSigningEnv(opts); err != nil {
+				return err
+			}
+			opts.Sigstore = sigstoreSource()
 			mode, err := parseColorMode(colorFlag)
 			if err != nil {
 				return &cli.UsageError{Err: err}
@@ -135,11 +139,36 @@ func newRootCmd(opts *cli.Options, version, commit string, upgrade upgradeFunc) 
 	return root
 }
 
+// readSigningEnv takes how receipts are signed out of the environment (spec
+// 062): RUNE_RECEIPT_SIGNER whenever it is set, and with keyless signing the
+// identity token and the means to request one, so that no task, hook or
+// child process can sign as this job. Without keyless signing the token
+// variables stay: a task may use its job's identity for its own work.
+func readSigningEnv(opts *cli.Options) error {
+	opts.ReceiptSigner = os.Getenv("RUNE_RECEIPT_SIGNER")
+	vars := []string{"RUNE_RECEIPT_SIGNER"}
+	if opts.ReceiptSigner == cli.SignerSigstore {
+		opts.IDToken = os.Getenv("SIGSTORE_ID_TOKEN")
+		opts.GitHubTokenURL = os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL")
+		opts.GitHubTokenRequest = os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+		vars = append(vars, "SIGSTORE_ID_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+	}
+	for _, name := range vars {
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reuseFlags adds the flags of receipt reuse (spec 061) to f: the run
 // command and ci run take them, the agent servers do not.
 func reuseFlags(f *pflag.FlagSet, opts *cli.Options) {
 	f.StringArrayVar(&opts.ReuseKeys, "reuse-key", nil, "skip [reuse] tasks that a receipt signed by the key in `FILE` shows passed on these files (repeatable)")
-	f.DurationVar(&opts.ReuseMaxAge, "reuse-max-age", cli.DefaultReuseMaxAge, "the oldest receipt --reuse-key may reuse, as a `DURATION`")
+	f.StringArrayVar(&opts.ReuseIdentities, "reuse-identity", nil, "skip [reuse] tasks that a receipt signed keylessly for `IDENTITY` shows passed on these files; needs --reuse-issuer (repeatable)")
+	f.StringArrayVar(&opts.ReuseIdentityRegexps, "reuse-identity-regexp", nil, "as --reuse-identity, for an identity the whole `PATTERN` matches (repeatable)")
+	f.StringVar(&opts.ReuseIssuer, "reuse-issuer", "", "the OIDC issuer `URL` of the --reuse-identity identities")
+	f.DurationVar(&opts.ReuseMaxAge, "reuse-max-age", cli.DefaultReuseMaxAge, "the oldest receipt that may be reused, as a `DURATION`")
 }
 
 // checkReuseFlags refuses a --reuse-max-age that cannot apply.
@@ -147,8 +176,8 @@ func checkReuseFlags(cmd *cobra.Command, opts *cli.Options) error {
 	if !cmd.Flags().Changed("reuse-max-age") {
 		return nil
 	}
-	if len(opts.ReuseKeys) == 0 {
-		return &cli.UsageError{Err: errors.New("--reuse-max-age needs --reuse-key")}
+	if len(opts.ReuseKeys)+len(opts.ReuseIdentities)+len(opts.ReuseIdentityRegexps) == 0 {
+		return &cli.UsageError{Err: errors.New("--reuse-max-age needs --reuse-key, --reuse-identity or --reuse-identity-regexp")}
 	}
 	if opts.ReuseMaxAge <= 0 {
 		return &cli.UsageError{Err: errors.New("--reuse-max-age must be a positive duration, such as 24h")}

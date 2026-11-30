@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/rune-task-runner/rune/internal/receipt/sigstoretest"
 )
 
 const (
@@ -41,7 +43,7 @@ func local(line []byte) Candidate { return Candidate{Line: line, Origin: OriginL
 func evaluate(t *testing.T, cands ...Candidate) (Verdict, []Problem) {
 	t.Helper()
 	key := testKey(t, 1)
-	verdicts, problems := Evaluate(cands, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}, "Runefile", []string{"test"}, vCommit, vTree)
+	verdicts, problems := Evaluate(cands, Trust{Keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}, "Runefile", []string{"test"}, vCommit, vTree)
 	if len(verdicts) != 1 {
 		t.Fatalf("verdicts %+v", verdicts)
 	}
@@ -246,7 +248,7 @@ func TestEvaluateSeveralTasks(t *testing.T) {
 	key := testKey(t, 1)
 	lint := passing("l", t0)
 	lint.Task = "lint"
-	verdicts, _ := Evaluate([]Candidate{local(signed(t, key, lint))}, []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}, "Runefile", []string{"test", "lint", "test"}, vCommit, vTree)
+	verdicts, _ := Evaluate([]Candidate{local(signed(t, key, lint))}, Trust{Keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}}, "Runefile", []string{"test", "lint", "test"}, vCommit, vTree)
 	if len(verdicts) != 2 || verdicts[0].Task != "test" || verdicts[0].Verified || verdicts[1].Task != "lint" || !verdicts[1].Verified {
 		t.Fatalf("verdicts %+v", verdicts)
 	}
@@ -267,7 +269,7 @@ func TestJudgeAll(t *testing.T) {
 		local(signed(t, key, other)),
 		{Line: []byte("not a receipt"), Origin: OriginLocal, Name: "bad.json"},
 	}
-	byTask, problems := judgeAll(cands, trusted, "Runefile", vCommit, vTree)
+	byTask, problems := judgeAll(cands, Trust{Keys: trusted}, "Runefile", vCommit, vTree)
 	if len(byTask["test"]) != 1 || len(byTask["lint"]) != 1 || len(byTask) != 2 {
 		t.Fatalf("grouped %+v", byTask)
 	}
@@ -276,5 +278,51 @@ func TestJudgeAll(t *testing.T) {
 	}
 	if len(problems) != 1 || problems[0].Origin != "bad.json" || problems[0].Reason != ReasonMalformed {
 		t.Fatalf("problems %+v", problems)
+	}
+}
+
+func TestEvaluateKeyless(t *testing.T) {
+	a, tr := authority(t)
+	st, err := Statement(passing("k", t0.Add(time.Minute)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := keyless(t, a, st, sigstoretest.SignOptions{Issuer: ghIssuer, Subject: ghMain})
+	judgeWith := func(trust Trust, cands ...Candidate) Verdict {
+		verdicts, _ := Evaluate(cands, trust, "Runefile", []string{"test"}, vCommit, vTree)
+		return verdicts[0]
+	}
+	v := judgeWith(keylessTrust(tr), local(line))
+	if !v.Verified || v.Receipt.ID != "k" || v.Receipt.Signer != ghMain || v.Receipt.Issuer != ghIssuer {
+		t.Fatalf("trusted identity: %+v %+v", v, v.Receipt)
+	}
+	v = judgeWith(Trust{}, local(line))
+	if v.Verified || v.Reason != ReasonUnknownSigner || v.Receipt.Signer != ghMain || v.Receipt.Issuer != ghIssuer {
+		t.Fatalf("nothing trusted: %+v %+v", v, v.Receipt)
+	}
+
+	// A keyed receipt that finished earlier and the keyless one: each is
+	// judged by its own trust, and the newest accepted wins.
+	key := testKey(t, 1)
+	keyed := local(signed(t, key, passing("old", t0)))
+	both := keylessTrust(tr)
+	both.Keys = []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}
+	if v := judgeWith(both, keyed, local(line)); !v.Verified || v.Receipt.ID != "k" {
+		t.Fatalf("both trusted: %+v", v)
+	}
+	if v := judgeWith(Trust{Keys: both.Keys}, keyed, local(line)); !v.Verified || v.Receipt.ID != "old" || v.Receipt.Issuer != "" {
+		t.Fatalf("only keys: %+v", v)
+	}
+}
+
+func TestEvaluateKeylessRefusals(t *testing.T) {
+	for name, c := range keylessRefusals(t, passing("k", t0)) {
+		t.Run(name, func(t *testing.T) {
+			verdicts, problems := Evaluate([]Candidate{local(c.line)}, c.trust, "Runefile", []string{"test"}, vCommit, vTree)
+			v := verdicts[0]
+			if v.Verified || v.Reason != c.reason || v.Receipt == nil || len(problems) != 0 {
+				t.Fatalf("verdict %+v, problems %+v, want %s", v, problems, c.reason)
+			}
+		})
 	}
 }

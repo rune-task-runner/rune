@@ -73,7 +73,7 @@ func readSigned(t *testing.T, dir string, pub ed25519.PublicKey) []receipt.Recei
 	}
 	var out []receipt.Receipt
 	for _, s := range stored {
-		payload, _, err := receipt.Open(s.Data, []ed25519.PublicKey{pub})
+		payload, _, err := receipt.Open(s.Data, receipt.Trust{Keys: []ed25519.PublicKey{pub}})
 		if err != nil {
 			t.Fatalf("%s: %v", s.Name, err)
 		}

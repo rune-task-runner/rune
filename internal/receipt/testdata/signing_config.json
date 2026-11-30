@@ -1,0 +1,15 @@
+{
+  "mediaType": "application/vnd.dev.sigstore.signingconfig.v0.2+json",
+  "caUrls": [
+    {"url": "https://fulcio.example", "majorApiVersion": 1, "validFor": {"start": "2022-04-14T21:38:40Z"}, "operator": "example"}
+  ],
+  "oidcUrls": [],
+  "rekorTlogUrls": [
+    {"url": "https://rekor.example", "majorApiVersion": 1, "validFor": {"start": "2021-01-12T11:53:27Z"}, "operator": "example"}
+  ],
+  "tsaUrls": [
+    {"url": "https://timestamp.example/api/v1/timestamp", "majorApiVersion": 1, "validFor": {"start": "2025-04-09T00:00:00Z"}, "operator": "example"}
+  ],
+  "rekorTlogConfig": {"selector": "ANY"},
+  "tsaConfig": {"selector": "ANY"}
+}

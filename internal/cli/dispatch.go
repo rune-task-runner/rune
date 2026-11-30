@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/rune-task-runner/rune/internal/config"
+	"github.com/rune-task-runner/rune/internal/receipt"
 	"github.com/rune-task-runner/rune/internal/runtime/scheduler"
 	"github.com/rune-task-runner/rune/internal/style"
 )
@@ -79,6 +80,20 @@ type Options struct {
 	// signed with in CI. cmd/rune removes the variable from the process
 	// environment once it is read, so no task inherits it (spec 060).
 	ReceiptKey string
+	// ReceiptSigner is RUNE_RECEIPT_SIGNER: SignerSigstore signs receipts
+	// keylessly (spec 062). With it, IDToken is SIGSTORE_ID_TOKEN, and
+	// GitHubTokenURL and GitHubTokenRequest are GitHub Actions'
+	// ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN.
+	// cmd/rune removes them from the process environment once read, so no
+	// task can sign as the job.
+	ReceiptSigner      string
+	IDToken            string
+	GitHubTokenURL     string
+	GitHubTokenRequest string
+	// Sigstore gives the Sigstore instance keyless receipts are signed with
+	// and checked against; signing false asks only for its trusted root. Nil
+	// means the public instance; only test builds set it (spec 062).
+	Sigstore func(ctx context.Context, signing bool) (*receipt.Sigstore, error)
 	// ReuseKeys are the --reuse-key files: the public keys whose receipts
 	// may stand in for a run of a [reuse] task. ReuseMaxAge is
 	// --reuse-max-age, the oldest such receipt; zero means
@@ -86,6 +101,12 @@ type Options struct {
 	// (spec 061).
 	ReuseKeys   []string
 	ReuseMaxAge time.Duration
+	// ReuseIdentities (--reuse-identity), ReuseIdentityRegexps
+	// (--reuse-identity-regexp) and ReuseIssuer (--reuse-issuer) trust
+	// keyless receipts for reuse, as ReuseKeys trusts keys (spec 062).
+	ReuseIdentities      []string
+	ReuseIdentityRegexps []string
+	ReuseIssuer          string
 
 	// Resolved per-stream color decisions (see cmd/rune): ColorStdout gates
 	// --list and --help (which write to stdout); ColorStderr gates Rune's own
@@ -108,6 +129,9 @@ type Options struct {
 	// scheduler.Run: `rune ci run` runs one body this way (spec 059). Nil for
 	// every other command.
 	nodeRun func(e *engine, invs []scheduler.Invocation) error
+	// noBody is set by `rune ci run --key`, which runs no body: no receipt
+	// is signed and none reused, so no signer or trust root is prepared.
+	noBody bool
 }
 
 // ctx returns the invocation context, defaulting to Background.

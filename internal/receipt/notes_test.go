@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rune-task-runner/rune/internal/receipt/sigstoretest"
 )
 
 func TestReadNote(t *testing.T) {
@@ -216,14 +218,16 @@ func TestSnapshotOf(t *testing.T) {
 	key := testKey(t, 1)
 	none := passing("n", t0)
 	none.Source = nil
+	a, _ := authority(t)
 	for name, c := range map[string]struct {
 		line []byte
 		want string
 	}{
-		"a receipt":        {signed(t, key, passing("a", t0)), vTree},
-		"without snapshot": {signed(t, key, none), ""},
-		"not an envelope":  {[]byte("x"), ""},
-		"not a receipt":    {[]byte(`{"payloadType":"t","payload":"eA==","signatures":[{"keyid":"k","sig":"s"}]}`), ""},
+		"a receipt":         {signed(t, key, passing("a", t0)), vTree},
+		"a keyless receipt": {keyless(t, a, statementOf(t, "test"), sigstoretest.SignOptions{Issuer: ghIssuer, Subject: ghMain}), vTree},
+		"without snapshot":  {signed(t, key, none), ""},
+		"not an envelope":   {[]byte("x"), ""},
+		"not a receipt":     {[]byte(`{"payloadType":"t","payload":"eA==","signatures":[{"keyid":"k","sig":"s"}]}`), ""},
 	} {
 		if got := snapshotOf(c.line); got != c.want {
 			t.Errorf("%s: %q", name, got)

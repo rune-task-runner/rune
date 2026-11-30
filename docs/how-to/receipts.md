@@ -141,6 +141,25 @@ The local key lives in `rune/receipts/key.pem` under your state directory
 (`$XDG_STATE_HOME`, `%LocalAppData%`, or `~/.local/state`), readable only by you. On Windows
 the file permissions are advisory.
 
+Receipts signed keylessly in CI (see [Sign keylessly in CI](#sign-keylessly-in-ci)) are
+trusted by identity instead of key: give the identity with `--identity`, or a pattern with
+`--identity-regexp`, and its issuer with `--issuer`. These are cosign's
+`--certificate-identity`, `--certificate-identity-regexp` and `--certificate-oidc-issuer`,
+except that a pattern must match the whole identity.
+
+```sh
+rune verify --issuer https://token.actions.githubusercontent.com \
+  --identity https://github.com/acme/app/.github/workflows/ci.yml@refs/heads/main HEAD test
+```
+
+A keyless receipt counts only when its certificate chains to Sigstore's certificate authority,
+carries a certificate transparency timestamp, and its signature is in Sigstore's transparency
+log at a time the certificate was valid. To check that, Rune fetches Sigstore's public trust
+root, only when an identity is given, and writes nothing. Without identity flags a keyless
+receipt is `unknown-signer` and nothing is fetched. The reason texts say which kind of trust
+failed: `signed by an untrusted identity IDENTITY (issuer ISSUER)`, and
+`the signature, certificate or transparency log entry does not verify`.
+
 ## Sign receipts in CI
 
 CI signs with a key from a secret instead of a local one. Make a key once:
@@ -172,12 +191,65 @@ A workflow from `rune ci github` passes no secret to its jobs, so their receipts
 by each runner's own new key; add the variable to a hand-written step as above to sign with
 the CI key. GitHub does not give secrets to workflows of pull requests from forks.
 
+## Sign keylessly in CI
+
+A CI job can sign with its own identity instead of a key from a secret. No key is created or
+stored: Rune signs with a short-lived key that Sigstore's public certificate authority
+certifies for the job's identity token, and records each signature in Sigstore's public
+transparency log. Turn it on with `RUNE_RECEIPT_SIGNER=sigstore`:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write # lets the job request an identity token
+steps:
+  - uses: actions/checkout@v4
+  - name: Test
+    env:
+      RUNE_RECEIPT_SIGNER: sigstore
+    run: rune test
+```
+
+In GitHub Actions, Rune requests the token from the job's token service. On another platform,
+put an identity token for audience `sigstore` in `SIGSTORE_ID_TOKEN` (in GitLab CI, an
+`id_tokens` entry with `aud: sigstore`). Rune reads these variables once when it starts and
+removes them, and `RUNE_RECEIPT_SIGNER`, from its environment, so no task body, hook or child
+process can request a token or sign as the job; a `rune` started by a task body signs with the
+machine key. Without `RUNE_RECEIPT_SIGNER` the token variables are left for the tasks.
+
+Before the first task, Rune fetches Sigstore's configuration and a certificate. When it cannot
+(no token, a job without `id-token: write`, Sigstore unreachable) the run stops and says why
+before any task runs. A receipt whose signature cannot be logged later is not written, with a
+warning, and the run's result does not change. A certificate lasts minutes; a longer run gets a
+new key and certificate when needed, in GitHub Actions with a new token. A `SIGSTORE_ID_TOKEN`
+is used as given for every certificate, so once it expires a receipt that needs a new
+certificate is not written, with a warning. `RUNE_RECEIPT_SIGNER` and `RUNE_RECEIPT_KEY` cannot both
+be set, and `rune receipt key` has no key to print.
+
+The identity of a GitHub Actions job is its workflow file at the ref it ran for, from the
+issuer `https://token.actions.githubusercontent.com`:
+
+| Run | Identity |
+|---|---|
+| a push to `main` | `https://github.com/OWNER/REPO/.github/workflows/ci.yml@refs/heads/main` |
+| a pull request | `https://github.com/OWNER/REPO/.github/workflows/ci.yml@refs/pull/N/merge` |
+| a job in a reusable workflow | the reusable workflow's path and ref |
+
+In a step, `https://github.com/${{ github.workflow_ref }}` is the identity of the workflow that
+runs it, unless the job is in a reusable workflow.
+
+What becomes public: Sigstore's transparency log, which no one can edit or delete, keeps the
+signing certificate, which names the identity (for GitHub Actions the repository, the workflow
+file and the ref), and the digests and signature of each receipt's envelope. The receipt itself
+is sent to the log to be checked, and is not kept. For a private repository the repository's
+name and workflow become public; sign with a CI key there if that matters.
+
 ## Share receipts with Git notes
 
 `rune receipt attach [REVISION]` adds the receipts that ran on exactly the revision's files,
-and that a trusted key signed, to the note of its commit under `refs/notes/rune-receipts`. The
-commit does not change, and neither do other notes. Failed runs are attached too: they are
-evidence as well.
+and that a trusted key or identity signed (as for `rune verify`), to the note of its commit
+under `refs/notes/rune-receipts`. The commit does not change, and neither do other notes.
+Failed runs are attached too: they are evidence as well.
 
 ```sh
 rune receipt attach                      # attached 2 receipts to a1b2c3d (0 already there) ...
@@ -213,7 +285,9 @@ are needed, and neither alone skips anything:
 - The author marks the task `[reuse]`: its result depends only on the files git does not
   ignore, its arguments, and Rune's version, OS and architecture. Not on the environment, the
   network, installed tools or ignored files.
-- The CI step names the public keys it trusts with `--reuse-key FILE` (repeatable).
+- The CI step names the signers it trusts: public keys with `--reuse-key FILE`, or keyless
+  identities with `--reuse-identity` or `--reuse-identity-regexp` and `--reuse-issuer`, each
+  repeatable except the issuer.
 
 ```rune
 set receipts
@@ -248,8 +322,10 @@ the commits it annotates; from a note on a commit the clone lacks, Rune takes th
 name those files. It reuses the newest receipt for
 which all of these hold:
 
-- a key given with `--reuse-key` signed it. This machine's own key and `RUNE_RECEIPT_KEY` are
-  not trusted unless you give their public key;
+- a key given with `--reuse-key` signed it, or it was signed keylessly for an identity given
+  with `--reuse-identity` or `--reuse-identity-regexp` from the `--reuse-issuer`. This
+  machine's own key, `RUNE_RECEIPT_KEY` and the job's own identity are not trusted unless you
+  give them;
 - the task passed, on exactly these files before and after its body, with the Runefile, its
   imports and the declared `[cache]` inputs covered, as `rune verify` requires, in its run and
   in this one;
@@ -283,8 +359,9 @@ The receipt of a reused run says `cached` and names the receipt it reused. It is
 that the task passed: `rune verify` reports it as `cached`, and it is never reused itself.
 
 `[reuse]` cannot be combined with `[confirm]`, `[plan]`, `[applies]` or `[network]`, or be used
-on an `agent` task. Without `set receipts`, or outside a git repository, `--reuse-key` is a
-usage error. `rune mcp` and `rune serve` never reuse: an agent's call always runs the task.
+on an `agent` task. Without `set receipts`, or outside a git repository, the reuse flags are a
+usage error. With reuse identities, Rune fetches Sigstore's trust root before any task, and
+stops when it cannot. `rune mcp` and `rune serve` never reuse: an agent's call always runs the task.
 
 ### In GitHub Actions
 
@@ -323,6 +400,42 @@ steps:
       rune --reuse-key "$RUNNER_TEMP/ci.pub" lint test
 ```
 
+With keyless signing there is no secret and no key file to keep. The pull request job signs
+with its identity and attaches its receipts; `main` trusts the CI workflow's runs for any pull
+request of the repository:
+
+```yaml
+# On pull requests from this repository (forks get no identity token).
+permissions:
+  contents: write
+  id-token: write
+steps:
+  - uses: actions/checkout@v4
+  - name: Test
+    env:
+      RUNE_RECEIPT_SIGNER: sigstore
+    run: rune lint test
+  - name: Share the receipts
+    run: |
+      git config user.name ci && git config user.email ci@users.noreply.github.com
+      git fetch origin refs/notes/rune-receipts:refs/notes/rune-receipts || true
+      rune receipt attach --issuer https://token.actions.githubusercontent.com \
+        --identity "https://github.com/${{ github.workflow_ref }}"
+      git push origin refs/notes/rune-receipts
+```
+
+```yaml
+# On pushes to main.
+steps:
+  - uses: actions/checkout@v4
+  - name: Test, reusing what the pull request proved
+    run: |
+      git fetch origin refs/notes/rune-receipts:refs/notes/rune-receipts || true
+      rune --reuse-issuer https://token.actions.githubusercontent.com \
+        --reuse-identity-regexp 'https://github\.com/acme/app/\.github/workflows/ci\.yml@refs/pull/[0-9]+/merge' \
+        lint test
+```
+
 When two jobs push notes at the same time, one push is refused; fetch and merge the notes as
 shown above, then push again.
 
@@ -341,8 +454,17 @@ not evidence. Know the limits before you rely on it:
   another process of the same job, or a task reading its parent's initial environment on
   Linux, can still reach it. Use one key per repository, and give the secret only to trusted
   branches.
-- **A `rune` started by a task body signs with the local key**, never the CI key. Run the tasks
-  that need CI evidence directly from the workflow step.
+- **Any step of a keyless job can sign as the job.** `id-token: write` lets every step of the
+  job request a token. Rune removes the token variables from its environment, but another step
+  of the job, or a task reading its parent's initial environment on Linux, can still reach
+  them. Give the permission only to jobs whose steps you trust.
+- **A pull request can change its own workflow.** Trusting the identity of pull request runs
+  trusts whoever can push a branch to the repository, as a CI key in a secret does; forks get
+  no token. A wider pattern trusts more signers: anchor it to your repository and workflow.
+- **Checking keyless receipts needs the network.** `rune verify`, `rune receipt attach` and
+  reuse fetch Sigstore's trust root when an identity is trusted, and fail when they cannot.
+- **A `rune` started by a task body signs with the local key**, never the CI key or the job's
+  identity. Run the tasks that need CI evidence directly from the workflow step.
 - **Ignored files and the environment are not covered.** The snapshot holds what git does not
   ignore. Installed tools, environment variables, network resources and ignored files (a
   `node_modules`, a build cache) are not part of it. A declared `[cache]` input that git
@@ -382,6 +504,13 @@ SHA-256 outside a repository. Its predicate type is
 above with `"version": 1`. The envelope's `keyid` is `SHA256:` and the unpadded base64 of the
 SHA-256 of the public key's PKIX encoding. Above 64 output files, their list moves to
 `ID.outputs.json` next to the receipt and the receipt keeps its digest.
+
+A keyless receipt is one line holding a
+[Sigstore bundle](https://docs.sigstore.dev/about/bundle/)
+(`application/vnd.dev.sigstore.bundle.v0.3+json`) whose content is the same DSSE envelope,
+signed with ECDSA P-256 by the certified key, with the certificate and the transparency log
+entry. Its signer is the certificate's identity. A Rune older than keyless signing reads such a
+line as malformed.
 
 ---
 

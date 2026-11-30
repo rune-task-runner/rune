@@ -87,32 +87,3 @@ func Decode(line []byte) (Envelope, []byte, error) {
 	}
 	return env, payload, nil
 }
-
-// Open checks the envelope's signature with the trusted key its key ID names
-// and returns the payload and that key's ID. No trusted key with that ID is
-// ErrUnknownSigner; a signature that does not verify is ErrBadSignature.
-func Open(line []byte, trusted []ed25519.PublicKey) (payload []byte, keyID string, err error) {
-	env, payload, err := Decode(line)
-	if err != nil {
-		return nil, "", err
-	}
-	sig := env.Signatures[0]
-	var key ed25519.PublicKey
-	for _, k := range trusted {
-		if KeyID(k) == sig.KeyID {
-			key = k
-			break
-		}
-	}
-	if key == nil {
-		return nil, sig.KeyID, ErrUnknownSigner
-	}
-	raw, _ := base64.StdEncoding.DecodeString(sig.Sig) // checked by Decode
-	if !ed25519.Verify(key, PAE(env.PayloadType, payload), raw) {
-		return nil, sig.KeyID, ErrBadSignature
-	}
-	if env.PayloadType != PayloadType {
-		return nil, sig.KeyID, fmt.Errorf("%w: payload type %q", ErrMalformed, env.PayloadType)
-	}
-	return payload, sig.KeyID, nil
-}
