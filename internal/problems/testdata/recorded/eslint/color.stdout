@@ -1,0 +1,14 @@
+[0m[0m
+[0m[4m@ROOT@/src/app.js[24m[0m
+[0m  [2m1:7[22m  [31merror[39m    'unused' is assigned a value but never used  [2mno-unused-vars[22m[0m
+[0m  [2m4:9[22m  [31merror[39m    Expected '===' and instead saw '=='          [2meqeqeq[22m[0m
+[0m  [2m5:5[22m  [33mwarning[39m  Unexpected console statement                 [2mno-console[22m[0m
+[0m[0m
+[0m[4m@ROOT@/src/broken.js[24m[0m
+[0m  [2m2:3[22m  [31merror[39m  Parsing error: Unexpected keyword 'return'[0m
+[0m[0m
+[0m[4m@ROOT@/src/my file.js[24m[0m
+[0m  [2m2:3[22m  [33mwarning[39m  Unexpected console statement  [2mno-console[22m[0m
+[0m[0m
+[0m[31m[1m✖ 5 problems (3 errors, 2 warnings)[22m[39m[0m
+[0m[31m[1m[22m[39m[0m

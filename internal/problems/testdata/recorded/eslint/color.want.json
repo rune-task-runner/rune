@@ -1,0 +1,56 @@
+{
+  "Found": 5,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "'unused' is assigned a value but never used",
+      "Severity": "error",
+      "File": "src/app.js",
+      "Line": 1,
+      "Column": 7,
+      "Code": "no-unused-vars",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Expected '===' and instead saw '=='",
+      "Severity": "error",
+      "File": "src/app.js",
+      "Line": 4,
+      "Column": 9,
+      "Code": "eqeqeq",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Unexpected console statement",
+      "Severity": "warning",
+      "File": "src/app.js",
+      "Line": 5,
+      "Column": 5,
+      "Code": "no-console",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Parsing error: Unexpected keyword 'return'",
+      "Severity": "error",
+      "File": "src/broken.js",
+      "Line": 2,
+      "Column": 3,
+      "Code": "",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Unexpected console statement",
+      "Severity": "warning",
+      "File": "src/my file.js",
+      "Line": 2,
+      "Column": 3,
+      "Code": "no-console",
+      "Package": "",
+      "Test": ""
+    }
+  ]
+}

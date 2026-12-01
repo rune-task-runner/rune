@@ -1,0 +1,40 @@
+[96msrc/app.ts[0m:[93m5[0m:[93m7[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m5[0m const total: number = "three";
+[7m [0m [91m      ~~~~~[0m
+
+[96msrc/chain.ts[0m:[93m10[0m:[93m5[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m10[0m     port: "8080",
+[7m  [0m [91m    ~~~~[0m
+
+  [96msrc/chain.ts[0m:[93m3[0m:[93m5[0m
+    [7m3[0m     port: number;
+    [7m [0m [96m    ~~~~[0m
+    The expected type comes from property 'port' which is declared here on type '{ port: number; host: string; }'
+
+[96msrc/my file.ts[0m:[93m2[0m:[93m21[0m - [91merror[0m[90m TS2552: [0mCannot find name 'nam'. Did you mean 'name'?
+
+[7m2[0m   return "hello " + nam;
+[7m [0m [91m                    ~~~[0m
+
+  [96msrc/my file.ts[0m:[93m1[0m:[93m23[0m
+    [7m1[0m export function greet(name: string): string {
+    [7m [0m [96m                      ~~~~~~~~~~~~[0m
+    'name' is declared here.
+
+[96msrc/nested.ts[0m:[93m7[0m:[93m14[0m - [91merror[0m[90m TS2322: [0mType 'Source' is not assignable to type '{ x: { y: string; }; }'.
+  The types of 'x.y' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.
+
+[7m7[0m export const target: { x: { y: string } } = source;
+[7m [0m [91m             ~~~~~~[0m
+
+
+Found 4 errors in 4 files.
+
+Errors  Files
+     1  src/app.ts[90m:5[0m
+     1  src/chain.ts[90m:10[0m
+     1  src/my file.ts[90m:2[0m
+     1  src/nested.ts[90m:7[0m

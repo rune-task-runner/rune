@@ -30,6 +30,7 @@ func Analyze(f *ast.File) diag.List {
 	a.checkAgentAllow()
 	a.checkPlanBinding()
 	a.checkAgentOutput()
+	a.checkProblems()
 	a.checkReuse()
 	a.checkContext()
 	a.checkReadonly()

@@ -1,0 +1,5 @@
+# example.com/app/internal/broken
+vet: internal/broken/broken.go:14:9: cannot use thing{} (value of struct type thing) as Namer value in return statement: thing does not implement Namer (missing method Name)
+		have name() string
+		want Name() string
+internal/vetme/vetme.go:8:14: fmt.Printf format %d has arg "not a number" of wrong type string

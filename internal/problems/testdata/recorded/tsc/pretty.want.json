@@ -1,0 +1,46 @@
+{
+  "Found": 4,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "Type 'string' is not assignable to type 'number'.",
+      "Severity": "error",
+      "File": "src/app.ts",
+      "Line": 5,
+      "Column": 7,
+      "Code": "TS2322",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Type 'string' is not assignable to type 'number'.",
+      "Severity": "error",
+      "File": "src/chain.ts",
+      "Line": 10,
+      "Column": 5,
+      "Code": "TS2322",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Cannot find name 'nam'. Did you mean 'name'?",
+      "Severity": "error",
+      "File": "src/my file.ts",
+      "Line": 2,
+      "Column": 21,
+      "Code": "TS2552",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Type 'Source' is not assignable to type '{ x: { y: string; }; }'.\nThe types of 'x.y' are incompatible between these types.\nType 'number' is not assignable to type 'string'.",
+      "Severity": "error",
+      "File": "src/nested.ts",
+      "Line": 7,
+      "Column": 14,
+      "Code": "TS2322",
+      "Package": "",
+      "Test": ""
+    }
+  ]
+}

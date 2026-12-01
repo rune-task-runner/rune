@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -98,12 +97,12 @@ func completeSummary(f FailureSummary, r Result) FailureSummary {
 // boundField makes s one line of valid UTF-8 and at most size bytes. A
 // longer one keeps its beginning and says how much was cut.
 func boundField(s string, size int) string {
-	s = strings.Map(func(r rune) rune {
-		if r != '\t' && unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(s, string(utf8.RuneError)))
+	return cutField(cleanText(s, false), size)
+}
+
+// cutField returns s, or when it is longer than size its beginning and a
+// marker that says how much was cut, at most size bytes in all.
+func cutField(s string, size int) string {
 	if len(s) <= size {
 		return s
 	}
@@ -133,11 +132,16 @@ func lastLines(stream string) string {
 		}
 		end, from = i, i+1
 	}
-	t := stream[from:]
-	if len(t) <= maxTailBytes {
+	return keepEnd(stream[from:], maxTailBytes)
+}
+
+// keepEnd returns t, or when it is longer than size its end after a line
+// that says how much was cut, at most size bytes in all.
+func keepEnd(t string, size int) string {
+	if len(t) <= size {
 		return t
 	}
-	cut := len(t) - (maxTailBytes - len("[cut  bytes]\n") - len(strconv.Itoa(len(t))))
+	cut := len(t) - (size - len("[cut  bytes]\n") - len(strconv.Itoa(len(t))))
 	for cut < len(t) && !utf8.RuneStart(t[cut]) {
 		cut++
 	}

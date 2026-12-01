@@ -1,0 +1,60 @@
+{
+  "format_version": "1.0",
+  "valid": false,
+  "error_count": 2,
+  "warning_count": 0,
+  "diagnostics": [
+    {
+      "severity": "error",
+      "summary": "Reference to undeclared input variable",
+      "detail": "An input variable with the name \"region\" has not been declared. This variable can be declared with a variable \"region\" {} block.",
+      "range": {
+        "filename": "main.tf",
+        "start": {
+          "line": 7,
+          "column": 11,
+          "byte": 103
+        },
+        "end": {
+          "line": 7,
+          "column": 21,
+          "byte": 113
+        }
+      },
+      "snippet": {
+        "context": "output \"region\"",
+        "code": "  value = var.region",
+        "start_line": 7,
+        "highlight_start_offset": 10,
+        "highlight_end_offset": 20,
+        "values": []
+      }
+    },
+    {
+      "severity": "error",
+      "summary": "Unsupported argument",
+      "detail": "An argument named \"foo\" is not expected here.",
+      "range": {
+        "filename": "main.tf",
+        "start": {
+          "line": 3,
+          "column": 3,
+          "byte": 58
+        },
+        "end": {
+          "line": 3,
+          "column": 6,
+          "byte": 61
+        }
+      },
+      "snippet": {
+        "context": "resource \"terraform_data\" \"example\"",
+        "code": "  foo   = \"bar\"",
+        "start_line": 3,
+        "highlight_start_offset": 2,
+        "highlight_end_offset": 5,
+        "values": []
+      }
+    }
+  ]
+}

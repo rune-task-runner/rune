@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/rune-task-runner/rune/internal/ast"
@@ -15,14 +16,15 @@ import (
 // executeAgent runs an (agent) task: it interpolates the prompt body, starts an
 // in-process MCP endpoint exposing the project's non-destructive tasks for the
 // agent to call back into, drives the configured agent CLI, and writes the
-// agent's final output to stdout.
-func (e *engine) executeAgent(task *ast.Task, lines []shell.Line, dir string, env []string) error {
+// agent's final output to stdout. The agent's own stderr goes to stderr, as
+// a confined agent's does.
+func (e *engine) executeAgent(task *ast.Task, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
 	opts := agent.Options{
 		AgentCmd: e.settings.AgentCmd,
 		Dir:      dir,
 		Env:      env,
 		Stdin:    e.opts.Stdin,
-		Stderr:   e.opts.Stderr,
+		Stderr:   stderr,
 	}
 
 	// Best-effort: gather fresh [context] hook output for this invocation
@@ -52,7 +54,7 @@ func (e *engine) executeAgent(task *ast.Task, lines []shell.Line, dir string, en
 	if err != nil {
 		return err
 	}
-	writeAgentText(e.opts.Stdout, finalText)
+	writeAgentText(stdout, finalText)
 	return nil
 }
 

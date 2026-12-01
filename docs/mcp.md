@@ -515,6 +515,150 @@ The `stdout` and `stderr` fields are the kept streams, omission lines included, 
 count and fact in the two objects is the one the text shows. The [audit log](#the-audit-log)
 records neither the kept output nor the summary.
 
+## Problems from task output
+
+A failing test or a compiler error is one line of one file, often inside hundreds of lines
+of output. `[problems("ADAPTER")]` names a parser for a task's output, and an agent's result
+then lists the problems that output reported, with the file, line and column when the tool
+printed them. Rune reads the output as the task writes it, before the
+[output limit](#output-limit) or `[agent-output]` cut anything, so a failure in the middle of
+a long output is still found.
+
+A Go module with one failing test among 500 passing subtests, run with `go test -v`:
+
+```rune
+# Run the tests.
+[problems("go")]
+[agent-output(tail="5")]
+test:
+    go test -v ./...
+```
+
+Without the two attributes an agent's call returns 1,009 lines, 32,982 bytes. With them it
+returns 10 lines, 343 bytes, and the failing line is still in the result although the five
+lines kept from the end no longer hold it:
+
+```text
+[omitted 1003 lines, 32843 bytes]
+    --- PASS: TestMany/case498 (0.00s)
+    --- PASS: TestMany/case499 (0.00s)
+FAIL
+FAIL	example.com/app/internal/parse	0.017s
+FAIL
+[exit 1]
+[problems - from rune]
+test: go text, 1 problem
+internal/parse/parse_test.go:10: error: Words("a b") = 3, want 2 (test TestWords, package example.com/app/internal/parse)
+```
+
+The structured content of the same result:
+
+```json
+{
+  "problems": [
+    {
+      "message": "Words(\"a b\") = 3, want 2",
+      "severity": "error",
+      "adapter": "go",
+      "task": "test",
+      "file": "internal/parse/parse_test.go",
+      "line": 10,
+      "package": "example.com/app/internal/parse",
+      "test": "TestWords"
+    }
+  ],
+  "problemReports": [
+    {
+      "task": "test",
+      "adapter": "go",
+      "format": "text",
+      "version": 1,
+      "found": 1,
+      "listed": 1,
+      "complete": true
+    }
+  ]
+}
+```
+
+Every task of a call that declares `[problems]` and runs its body is read on its own output:
+the called task, its dependencies and its `||` hooks. Each problem names its task, so two
+`[parallel]` dependencies keep their problems apart. A task that a cache hit or a reused
+receipt skipped ran no body and has no report. On the command line the attribute changes
+nothing.
+
+### Adapters
+
+| Adapter | Reads | The task's command needs |
+|---|---|---|
+| `go` | `go build`, `go vet` and `go test` text, with or without `-v` | nothing |
+| `go`, `format="json"` | the events of `go test -json` | `-json` |
+| `tsc` | the TypeScript compiler's text, with or without `--pretty` | nothing |
+| `eslint` | ESLint's default `stylish` text | nothing |
+| `eslint`, `format="json"` | the output of ESLint's JSON formatter | `--format json` |
+| `pytest` | the failures, errors and short summary pytest prints on stdout | nothing |
+| `pytest`, `report="PATH"` | the JUnit XML report, instead of the text | `--junitxml=PATH` |
+| `tofu` | `tofu validate` text, boxed or with `-no-color` | nothing |
+| `tofu`, `format="json"` | the output of `tofu validate -json`, `format_version` 1.x | `-json` |
+
+Rune never adds a flag or changes a command. When a configured format is missing (no
+`go test -json` event, no JSON on stdout, a report the run did not write), the report says
+so, names the flag to add, and keeps the last lines of the output as fallback text.
+
+The recordings the tests read were made with Go 1.27.4, TypeScript 5.9.3, ESLint 9.39.5,
+pytest 8.4.2 and OpenTofu 1.10.10. Other output is not read: stack traces, benchmarks,
+coverage lines, other ESLint formatters, pytest's `--tb=line`, `--tb=native` and `--tb=no`,
+other `tofu` commands, and Terraform. A `go test` failure prints only the file's name; Rune
+places it in its package's directory when the package is in the module the task runs in and
+the file exists there, and leaves it as printed otherwise. A `go.work` workspace is not
+read.
+
+| Adapter | A column counts | Severity |
+|---|---|---|
+| `go` | bytes | every form it reads is an error |
+| `tsc` | UTF-16 code units | `error`, `warning`, or `info` for `message` |
+| `eslint` | UTF-16 code units | `error` or `warning`, as ESLint says |
+| `pytest` | no column | every failure and error is an error |
+| `tofu` | characters | `error` or `warning`, as OpenTofu says |
+
+Lines and columns count from 1, as the tool printed them. A problem has a file, a line and a
+column only when the tool printed them: a panic, a test that failed without a message, a
+package that failed to build without a file, and a global compiler error have none. A file
+inside the project is given relative to the directory of the Runefile, with forward slashes,
+also when the tool printed it absolute or through a link to that directory. A relative path
+is read from the directory the task ran in.
+
+### What a result holds
+
+The text has a section after the `[exit N]` line and the [failure summary](#the-failure-summary),
+before any fix suggestion: one line per report, its warnings, and up to 20 problems, each
+starting with its location. The structured content has these fields, which every tool's
+output schema declares:
+
+| Field | Holds |
+|---|---|
+| `problems` | the problems of all reports, at most 100: `message`, `severity` and `adapter`, `task`, and when known `file`, `line`, `column`, `code`, `package`, `test` |
+| `problemReports` | one per parsed body run, at most 20: `task`, `adapter`, `format`, `version` of the parser, `found`, `listed`, `complete`, `warnings`, and `fallback`, the last lines of the task's own output when the list is incomplete or the run failed with no error listed |
+| `problemReportsOmitted` | only when more than 20 bodies were parsed: how many past the first 20 have no report, and none of their problems in `problems` |
+
+`problems` and `problemReports` are present exactly when a task with `[problems]` ran its
+body in the call, and an empty `problems` list does not mean the run passed. The exit status, the `[exit N]` line and
+the error flag never depend on the parser: output it cannot read gives a warning and fallback
+text, never a made-up problem.
+
+The output is masked before it is read, so no field holds a secret; text read from a pytest
+report is masked the same way. Output is data: Rune runs, opens and follows nothing a problem
+names. A pytest report is read only when it is a regular file inside the project, reached
+without leaving it through a link, and written during the run.
+
+Everything is bounded. A line is read up to 64 KiB, a JSON or XML document up to 4 MiB,
+and a run keeps 100 problems and counts the rest. The `go` adapter follows at most 1,000
+packages and tests at once. In a result a message is at most 512 bytes,
+a file 256, a code 64, a package or a test 256, a warning 256 (5 per report) and the fallback
+2 KiB, and a result keeps 20 reports. A report that lost anything to a bound, or met output it could not read, has
+`complete: false` and a warning that says why. The [audit log](#the-audit-log) records no
+problem.
+
 ## Reloading
 
 A running server follows its Runefile. It watches the Runefile and every file it imports or

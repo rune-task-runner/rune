@@ -106,6 +106,8 @@ func dumpAttr(b *strings.Builder, a *Attribute) {
 		fmt.Fprintf(b, "    Attr %s(%s, %s)\n", a.Kind, strconv.Quote(a.Str), strconv.Quote(a.Str2))
 	case AttrAgentAllow, AttrPlan, AttrAgentOutput:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatAllow(a.Allow))
+	case AttrProblems:
+		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatProblems(a))
 	default:
 		if a.Str != "" {
 			fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, strconv.Quote(a.Str))
@@ -206,6 +208,15 @@ func FormatAllow(preds []*AllowPredicate) string {
 		parts[i] = p.Name + "=" + quoteLiteral(p.Value)
 	}
 	return strings.Join(parts, ", ")
+}
+
+// FormatProblems renders the arguments of [problems] in canonical source
+// form: the adapter, then each named argument in source order.
+func FormatProblems(a *Attribute) string {
+	if len(a.Allow) == 0 {
+		return quoteLiteral(a.Str)
+	}
+	return quoteLiteral(a.Str) + ", " + FormatAllow(a.Allow)
 }
 
 // quoteLiteral writes s as a double-quoted string the lexer reads back as s.

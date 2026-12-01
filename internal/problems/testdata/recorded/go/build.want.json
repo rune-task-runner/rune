@@ -1,0 +1,26 @@
+{
+  "Found": 2,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "cannot use thing{} (value of struct type thing) as Namer value in return statement: thing does not implement Namer (missing method Name)\nhave name() string\nwant Name() string",
+      "Severity": "error",
+      "File": "internal/broken/broken.go",
+      "Line": 14,
+      "Column": 9,
+      "Code": "",
+      "Package": "example.com/app/internal/broken",
+      "Test": ""
+    },
+    {
+      "Message": "undefined: undefinedCount",
+      "Severity": "error",
+      "File": "internal/broken/broken.go",
+      "Line": 19,
+      "Column": 9,
+      "Code": "",
+      "Package": "example.com/app/internal/broken",
+      "Test": ""
+    }
+  ]
+}

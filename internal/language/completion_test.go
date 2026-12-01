@@ -127,6 +127,13 @@ func TestCompleteAgentOutputAttributes(t *testing.T) {
 	}
 }
 
+func TestCompleteProblemsAttribute(t *testing.T) {
+	items := completeAt(t, "[prob|\n# B.\nbuild:\n    @echo b\n")
+	if !contains(items, "problems") {
+		t.Errorf("attribute completions = %v, want problems", labels(items))
+	}
+}
+
 func TestCompleteReuseAttribute(t *testing.T) {
 	items := completeAt(t, "[reu|\n# B.\nbuild:\n    @echo b\n")
 	if !contains(items, "reuse") {

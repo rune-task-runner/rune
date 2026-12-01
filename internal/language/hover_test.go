@@ -77,6 +77,15 @@ func TestHoverAgentOutputAttributes(t *testing.T) {
 	}
 }
 
+func TestHoverProblemsAttribute(t *testing.T) {
+	src := "# T.\n[problems(\"go\")]\ntest:\n    @go test ./...\n"
+	f, _ := resolve(t, src)
+	md, _, ok := Hover(f, "Runefile", at(src, "problems"))
+	if !ok || !strings.Contains(md, `[problems("go")]`) {
+		t.Errorf("hover on problems: ok=%v md=%q", ok, md)
+	}
+}
+
 func TestHoverReuseAttribute(t *testing.T) {
 	src := "# T.\n[reuse]\ntest:\n    @echo hi\n"
 	f, _ := resolve(t, src)

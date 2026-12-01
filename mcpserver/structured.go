@@ -15,12 +15,17 @@ type structuredResult struct {
 	// has the four fields it had before.
 	Output         *OutputReport   `json:"output,omitempty"`
 	FailureSummary *FailureSummary `json:"failureSummary,omitempty"`
+	// Present only when a task with [problems] ran (spec 063). omitzero
+	// leaves out a nil list and keeps an empty one as [].
+	Problems              []Problem       `json:"problems,omitzero"`
+	ProblemReports        []ProblemReport `json:"problemReports,omitzero"`
+	ProblemReportsOmitted int             `json:"problemReportsOmitted,omitzero"`
 }
 
 // structuredFrom builds the structured content of a result capResult
 // returned.
 func structuredFrom(r Result) structuredResult {
-	return structuredResult{
+	s := structuredResult{
 		ExitCode:       r.ExitCode,
 		Stdout:         r.Stdout,
 		Stderr:         r.Stderr,
@@ -28,12 +33,19 @@ func structuredFrom(r Result) structuredResult {
 		Output:         r.Output,
 		FailureSummary: r.Failure,
 	}
+	if r.Problems != nil {
+		s.Problems = problemList(r.Problems)
+		s.ProblemReports = r.Problems.Reports
+		s.ProblemReportsOmitted = r.Problems.Omitted
+	}
+	return s
 }
 
 // capResult returns r with each of stdout and stderr capped at limit, and
 // its failure summary completed from the capped streams, or dropped when the
-// run succeeded (spec 057). The fix suggestion is the engine's to cap, like
-// Result says. The engine's summary is copied, never changed.
+// run succeeded (spec 057), and its problems bounded (spec 063). The fix
+// suggestion is the engine's to cap, like Result says. The engine's summary
+// and problems are copied, never changed.
 func capResult(r Result, limit int) Result {
 	r.Stdout = capOutput(r.Stdout, limit)
 	r.Stderr = capOutput(r.Stderr, limit)
@@ -44,6 +56,14 @@ func capResult(r Result, limit int) Result {
 			f := completeSummary(*r.Failure, r)
 			r.Failure = &f
 		}
+	}
+	switch {
+	case r.Problems == nil:
+	case len(r.Problems.Reports) == 0:
+		// No report means no task was parsed: nothing to show.
+		r.Problems = nil
+	default:
+		r.Problems = boundProblems(r.Problems)
 	}
 	return r
 }
@@ -76,8 +96,11 @@ func outputSchema() map[string]any {
 				"type":        "string",
 				"description": "Output of the task's || failure hooks. Present only when a failed run produced one.",
 			},
-			"output":         outputObjectSchema(),
-			"failureSummary": failureSummarySchema(),
+			"output":                outputObjectSchema(),
+			"failureSummary":        failureSummarySchema(),
+			"problems":              problemsSchema(),
+			"problemReports":        problemReportsSchema(),
+			"problemReportsOmitted": typed("integer", "Present when more than 20 runs of tasks with [problems] were read: how many past the first 20 have no report here, and none of their problems in the problems field."),
 		},
 		"required":             []string{"exitCode", "stdout", "stderr"},
 		"additionalProperties": false,
@@ -136,4 +159,53 @@ func failureSummarySchema() map[string]any {
 		"stdoutTail":    typed("string", "The last lines of the stdout field."),
 		"stderrTail":    typed("string", "The last lines of the stderr field."),
 	}, "kind", "task", "reason", "fixSuggestion")
+}
+
+// problemsSchema describes the list of Problem (spec 063).
+func problemsSchema() map[string]any {
+	severity := typed("string", "How serious the tool said it is.")
+	severity["enum"] = []string{ProblemError, ProblemWarning, ProblemInfo}
+	line := typed("integer", "The line in that file, counted from 1, as the tool printed it.")
+	line["minimum"] = 1
+	column := typed("integer", "The column on that line, counted from 1, in the unit the tool uses.")
+	column["minimum"] = 1
+	return map[string]any{
+		"type":        "array",
+		"description": "Present when a task with [problems] ran in this call: the problems its output reported, at most 100, in the order of problemReports. Empty when none was found; an empty list does not mean the run succeeded.",
+		"items": closedObject("One problem a tool reported.", map[string]any{
+			"message":  typed("string", "The tool's message, with secrets masked."),
+			"severity": severity,
+			"adapter":  typed("string", "The adapter that read it: go, tsc, eslint, pytest or tofu."),
+			"task":     typed("string", "The task whose output reported it."),
+			"file":     typed("string", "The file, relative to the directory of the Runefile when it is inside it."),
+			"line":     line,
+			"column":   column,
+			"code":     typed("string", "The tool's rule or diagnostic code."),
+			"package":  typed("string", "The Go package."),
+			"test":     typed("string", "The test that failed."),
+		}, "message", "severity", "adapter", "task"),
+	}
+}
+
+// problemReportsSchema describes the list of ProblemReport (spec 063).
+func problemReportsSchema() map[string]any {
+	return map[string]any{
+		"type":        "array",
+		"description": "Present with problems: one report for each run of a task with [problems] in this call, at most 20.",
+		"items": closedObject("How one run of a task was read.", map[string]any{
+			"task":     typed("string", "The task whose output was read."),
+			"adapter":  typed("string", "The adapter that read it."),
+			"format":   typed("string", "The format it read: text or json."),
+			"version":  typed("integer", "The version of the adapter's parser."),
+			"found":    typed("integer", "Problems the adapter recognised."),
+			"listed":   typed("integer", "Of those, the problems in the problems field."),
+			"complete": typed("boolean", "False when the list may be missing problems; the warnings say why."),
+			"warnings": map[string]any{
+				"type":        "array",
+				"description": "What the adapter could not read.",
+				"items":       map[string]any{"type": "string"},
+			},
+			"fallback": typed("string", "The last lines of the task's own output, when the list is incomplete or the run failed with no error listed."),
+		}, "task", "adapter", "format", "version", "found", "listed", "complete"),
+	}
 }

@@ -362,7 +362,7 @@ func resolvConf(resolve func(string) (string, error)) string {
 
 // runConfined runs one body in a worker inside a sandbox. It is what
 // runExecutor is for a body that runs in the server.
-func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout io.Writer) error {
+func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
 	sb := e.sandbox
 	resolved := sandbox.Resolve(dir)
 	if !sandbox.Within(sb.workspace, resolved) {
@@ -408,8 +408,11 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 	if spec.Network {
 		spec.ResolvConf = resolvConf(sb.state.evalSymlinks)
 	}
-	result, started, err := sb.state.launch(e.ctx, spec, job, e.opts.Stdin, stdout, e.opts.Stderr)
+	result, started, err := sb.state.launch(e.ctx, spec, job, e.opts.Stdin, stdout, stderr)
 	switch {
+	case e.ctx.Err() != nil && !started:
+		// Cancelled before the worker started: the body never ran.
+		return &bodyNotRunError{err: e.ctx.Err()}
 	case e.ctx.Err() != nil:
 		return e.ctx.Err()
 	case !started:

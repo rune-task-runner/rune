@@ -53,6 +53,11 @@ const (
 	// Invalid [reuse]: with [confirm], [plan], [applies] or [network], on an
 	// agent task, or a second attribute on the task (spec 061).
 	CodeInvalidReuse = "RUNE2022"
+	// Invalid [problems]: an unknown adapter, an unknown or repeated
+	// argument, a format the adapter does not read, a report on an adapter
+	// other than pytest or a report path that is not a relative path inside
+	// the task's directory, or a second attribute on the task (spec 063).
+	CodeInvalidProblems = "RUNE2023"
 
 	// Project diagnostics (RUNE3xxx) — always error severity.
 	CodeUnresolvedImport   = "RUNE3001"

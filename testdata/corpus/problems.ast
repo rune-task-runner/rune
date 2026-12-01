@@ -1,0 +1,15 @@
+File
+  Task test
+    doc: "The problems attribute (spec 063): an agent's result lists the problems the output reports."
+    Attr problems("go")
+    Body
+      @"go test ./..."
+  Task validate
+    Attr problems("tofu", format="json")
+    Body
+      @"tofu validate -json"
+  Task pytest
+    Attr problems("pytest", report="build/junit.xml")
+    Attr agent-summary
+    Body
+      @"pytest --junitxml=build/junit.xml"

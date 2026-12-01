@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -428,6 +429,80 @@ func (t *Task) AgentOutput() (head, tail int, ok bool) {
 // a failure summary (spec 057).
 func (t *Task) AgentSummary() bool { return t.Attr(AttrAgentSummary) != nil }
 
+// ProblemsSpec is what [problems(...)] says about reading a task's output
+// (spec 063).
+type ProblemsSpec struct {
+	Adapter string // go, tsc, eslint, pytest or tofu
+	Format  string // text or json
+	Report  string // pytest only: the JUnit XML file, relative to the task's directory
+}
+
+// ProblemAdapter is what one adapter of [problems] reads.
+type ProblemAdapter struct {
+	Name    string
+	Formats []string // the formats it reads, the default first
+	Report  bool     // whether it reads a report file the task writes
+}
+
+// ProblemAdapters lists the adapters of [problems] in documentation order.
+// The analyzer and the engine read the same table, so neither accepts an
+// adapter or a format the other rejects.
+var ProblemAdapters = []ProblemAdapter{
+	{Name: "go", Formats: []string{"text", "json"}},
+	{Name: "tsc", Formats: []string{"text"}},
+	{Name: "eslint", Formats: []string{"text", "json"}},
+	{Name: "pytest", Formats: []string{"text"}, Report: true},
+	{Name: "tofu", Formats: []string{"text", "json"}},
+}
+
+// ProblemAdapterNamed returns the adapter of [problems] called name.
+func ProblemAdapterNamed(name string) (ProblemAdapter, bool) {
+	for _, a := range ProblemAdapters {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return ProblemAdapter{}, false
+}
+
+// ProblemAdapterNames names the adapters of [problems] for a message:
+// "go, tsc, eslint, pytest or tofu".
+func ProblemAdapterNames() string {
+	names := make([]string, len(ProblemAdapters))
+	for i, a := range ProblemAdapters {
+		names[i] = a.Name
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
+// Problems returns how the task's output is read for agents. ok is false
+// when the task has no [problems], and when the attribute is one the
+// analyzer rejects, so an adapter never reads with half a configuration.
+func (t *Task) Problems() (ProblemsSpec, bool) {
+	a := t.Attr(AttrProblems)
+	if a == nil {
+		return ProblemsSpec{}, false
+	}
+	adapter, ok := ProblemAdapterNamed(a.Str)
+	if !ok {
+		return ProblemsSpec{}, false
+	}
+	spec := ProblemsSpec{Adapter: adapter.Name, Format: adapter.Formats[0]}
+	for i, arg := range a.Allow {
+		switch {
+		case slices.ContainsFunc(a.Allow[:i], func(prev *AllowPredicate) bool { return prev.Name == arg.Name }):
+			return ProblemsSpec{}, false
+		case arg.Name == "format" && slices.Contains(adapter.Formats, arg.Value):
+			spec.Format = arg.Value
+		case arg.Name == "report" && adapter.Report && PlanPathError(arg.Value) == "":
+			spec.Report = arg.Value
+		default:
+			return ProblemsSpec{}, false
+		}
+	}
+	return spec, true
+}
+
 // PlanPathError says why p cannot be a file or summary path of [plan], or ""
 // when it can. The rule reads the text only, so one Runefile is valid or not
 // on every host: filepath.IsAbs would accept C:/x on Linux and /x on Windows.
@@ -508,6 +583,7 @@ const (
 	AttrAgentOutput      = "agent-output"    // the lines of each stream an agent's result keeps (spec 057)
 	AttrAgentSummary     = "agent-summary"   // a failed call from an agent gets a failure summary (spec 057)
 	AttrReuse            = "reuse"           // the task may be skipped on a trusted receipt (spec 061)
+	AttrProblems         = "problems"        // an agent's result lists the problems the task's output reports (spec 063)
 )
 
 // The variables Rune gives the body of a task that applies a plan (spec 051).
@@ -536,7 +612,7 @@ var KnownAttributes = []string{
 	AttrCache, AttrNetwork, AttrNoExitMessage, AttrContext,
 	AttrParamDoc, AttrReturns, AttrReadonly, AttrAgentAllow,
 	AttrPlan, AttrApplies, AttrAgentOutput, AttrAgentSummary,
-	AttrReuse,
+	AttrReuse, AttrProblems,
 }
 
 // Attribute is a `[name(args)]` annotation on a task. Most attributes carry a
@@ -544,10 +620,11 @@ var KnownAttributes = []string{
 // input/output glob lists; agent-allow and plan carry named string arguments.
 type Attribute struct {
 	Kind       string
-	Str        string // confirm prompt, group name, doc, script cmd, working-directory, env name
-	Str2       string // env value
-	Inputs     []Expr // cache(inputs=[...])
-	Outputs    []Expr // cache(outputs=[...])
+	Str        string     // confirm prompt, group name, doc, script cmd, working-directory, env name, problems adapter
+	StrSp      token.Span // the span of the problems adapter's string, for its diagnostics
+	Str2       string     // env value
+	Inputs     []Expr     // cache(inputs=[...])
+	Outputs    []Expr     // cache(outputs=[...])
 	HasOutputs bool
 	Allow      []*AllowPredicate // named string arguments of agent-allow(...) and plan(...), in source order
 	Sp         token.Span

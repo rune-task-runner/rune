@@ -1,0 +1,16 @@
+{
+  "Found": 1,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "Unknown compiler option '--notAnOption'.",
+      "Severity": "error",
+      "File": "",
+      "Line": 0,
+      "Column": 0,
+      "Code": "TS5023",
+      "Package": "",
+      "Test": ""
+    }
+  ]
+}

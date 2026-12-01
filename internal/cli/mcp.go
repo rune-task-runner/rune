@@ -457,6 +457,7 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 		invocation: rec.ID(),
 		audit:      rec,
 		receipts:   a.callRecorder(rec),
+		problems:   newProblemRuns(a.root, a.maskSet, a.reachTasks(t)),
 	}
 
 	params, err := bindNamedParams(t, args, lists, scope)
@@ -554,6 +555,7 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 		ExitCode:      code,
 		FixSuggestion: capAgentText(fixBuf.String()),
 		Output:        output,
+		Problems:      eng.problems.reports(),
 	}
 	if t.AgentSummary() && code != ExitSuccess {
 		res.Failure = failureFacts(cancelled, t, runErr, a.root, a.maskText)

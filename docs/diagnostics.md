@@ -73,6 +73,7 @@ filtering and CI.
 | `RUNE2020` | Invalid `[plan]` or `[applies]`: a wrong plan argument or path, a plan task that does not exist or has other parameters, an apply body that does not use `RUNE_PLAN_FILE`, an apply task that another task runs or that runs its plan task, or a combination the attributes do not allow |
 | `RUNE2021` | Invalid `[agent-output]` or `[agent-summary]`: an unknown or repeated argument, no `tail`, a number of lines that is not a whole number from 1 to 10000, or a second attribute of either kind on the task |
 | `RUNE2022` | Invalid `[reuse]`: the task also uses `[confirm]`, `[plan]`, `[applies]` or `[network]`, is an `agent` task, or has a second `[reuse]` |
+| `RUNE2023` | Invalid `[problems]`: an adapter other than `go`, `tsc`, `eslint`, `pytest` or `tofu`, an argument other than `format` or `report` or one given twice, a format the adapter does not read, a `report` on an adapter other than `pytest`, a `report` path that is not a relative path with forward slashes inside the task's directory, or a second `[problems]` on the task |
 
 ### Project (RUNE3xxx) — errors
 

@@ -1,0 +1,16 @@
+# The problems attribute (spec 063): an agent's result lists the problems the output reports.
+[problems( "go" )]
+test:
+    @go test ./...
+
+[problems("go",format="json")]
+test-json:
+    @go test -json ./...
+
+[problems("pytest" , report = "build/junit.xml", format="text")]
+pytest:
+    @pytest --junitxml=build/junit.xml
+
+[private, problems("eslint", format="json") , agent-summary]
+lint:
+    @npx eslint --format json .

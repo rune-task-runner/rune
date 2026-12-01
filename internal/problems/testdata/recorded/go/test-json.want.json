@@ -1,0 +1,86 @@
+{
+  "Found": 8,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "cannot use thing{} (value of struct type thing) as Namer value in return statement: thing does not implement Namer (missing method Name)\nhave name() string\nwant Name() string",
+      "Severity": "error",
+      "File": "internal/broken/broken.go",
+      "Line": 14,
+      "Column": 9,
+      "Code": "",
+      "Package": "example.com/app/internal/broken",
+      "Test": ""
+    },
+    {
+      "Message": "undefined: undefinedCount",
+      "Severity": "error",
+      "File": "internal/broken/broken.go",
+      "Line": 19,
+      "Column": 9,
+      "Code": "",
+      "Package": "example.com/app/internal/broken",
+      "Test": ""
+    },
+    {
+      "Message": "fmt.Printf format %d has arg \"not a number\" of wrong type string",
+      "Severity": "error",
+      "File": "internal/vetme/vetme.go",
+      "Line": 8,
+      "Column": 14,
+      "Code": "",
+      "Package": "example.com/app/internal/vetme",
+      "Test": ""
+    },
+    {
+      "Message": "Words(\"a b\") = 3, want 2",
+      "Severity": "error",
+      "File": "internal/parse/parse_test.go",
+      "Line": 7,
+      "Column": 0,
+      "Code": "",
+      "Package": "example.com/app/internal/parse",
+      "Test": "TestWords"
+    },
+    {
+      "Message": "Words(\"\") = 1, want 0\nsecond line of the message",
+      "Severity": "error",
+      "File": "internal/parse/parse_test.go",
+      "Line": 19,
+      "Column": 0,
+      "Code": "",
+      "Package": "example.com/app/internal/parse",
+      "Test": "TestTable/empty"
+    },
+    {
+      "Message": "Words(\"a\") = 2, want 1\nsecond line of the message",
+      "Severity": "error",
+      "File": "internal/parse/parse_test.go",
+      "Line": 19,
+      "Column": 0,
+      "Code": "",
+      "Package": "example.com/app/internal/parse",
+      "Test": "TestTable/one"
+    },
+    {
+      "Message": "test failed",
+      "Severity": "error",
+      "File": "",
+      "Line": 0,
+      "Column": 0,
+      "Code": "",
+      "Package": "example.com/app/internal/parse",
+      "Test": "TestFailNoMessage"
+    },
+    {
+      "Message": "panic: assignment to entry in nil map [recovered, repanicked]",
+      "Severity": "error",
+      "File": "",
+      "Line": 0,
+      "Column": 0,
+      "Code": "",
+      "Package": "example.com/app/internal/crash",
+      "Test": "TestPanic"
+    }
+  ]
+}

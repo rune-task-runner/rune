@@ -151,6 +151,33 @@ func TestRunConfinedWorkerDies(t *testing.T) {
 	}
 }
 
+// Spec 063: a body whose worker died still has its output read, and a body
+// the sandbox could not start has no report.
+func TestRunConfinedProblems(t *testing.T) {
+	a, stub := confinedAdapter(t, "[problems(\"go\")]\nbuild:\n    @echo hi\n")
+	stub.command = func(ctx context.Context, _ []string) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", "printf 'started\\n' >&4; echo 'main.go:3:5: undefined: x' >&2; exit 2")
+	}
+	res, err := a.Call(context.Background(), "build", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Problems == nil || len(res.Problems.Reports) != 1 || len(res.Problems.Reports[0].Problems) != 1 || res.Problems.Reports[0].Problems[0].Message != "undefined: x" {
+		t.Errorf("worker died: problems = %+v", res.Problems)
+	}
+
+	stub.command = func(ctx context.Context, _ []string) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", "echo 'main.go:1:1: bwrap: no namespaces' >&2; exit 1")
+	}
+	res, err = a.Call(context.Background(), "build", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Problems != nil {
+		t.Errorf("not started: problems = %+v", res.Problems)
+	}
+}
+
 func TestRunConfinedCancel(t *testing.T) {
 	// The body spins in the shell itself. A child process would outlive the
 	// stub's worker, which has no PID namespace to end it, and hold the
@@ -203,6 +230,21 @@ func TestRunConfinedCancelError(t *testing.T) {
 	err := eng.runBody(a.tasks["wait"], eval.Args{})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error = %v, want the deadline", err)
+	}
+}
+
+// A body whose call was cancelled before its worker started never ran.
+func TestRunConfinedCancelledBeforeStart(t *testing.T) {
+	a, stub := confinedAdapter(t, "build:\n    @echo hi\n")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	eng, _ := bodyEngine(a, ctx, a.root)
+	err := eng.runBody(a.tasks["build"], eval.Args{})
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, scheduler.ErrBodyNotRun) || err.Error() != context.Canceled.Error() {
+		t.Errorf("error = %v", err)
+	}
+	if len(stub.specs) != 1 {
+		t.Errorf("the backend was asked %d times", len(stub.specs))
 	}
 }
 
