@@ -104,10 +104,18 @@ func replay(t *testing.T, rec recording, spec ast.ProblemsSpec, seed uint64) Rep
 			t.Fatal(err)
 		}
 	}
-	feed(r, sub(rec.stdout), sub(rec.stderr), seed)
+	stdout := sub(rec.stdout)
+	// A tool that prints JSON escapes the path in it, as it does the
+	// backslashes of a Windows one.
+	esc, _ := json.Marshal(root)
+	escaped := string(esc[1 : len(esc)-1])
+	if spec.Format == "json" {
+		stdout = strings.ReplaceAll(rec.stdout, "@ROOT@", escaped)
+	}
+	feed(r, stdout, sub(rec.stderr), seed)
 	rep := r.Finish(rec.failed)
 	// The fallback quotes the output, which holds the copy's path.
-	rep.Fallback = strings.ReplaceAll(rep.Fallback, root, "@ROOT@")
+	rep.Fallback = strings.ReplaceAll(strings.ReplaceAll(rep.Fallback, escaped, "@ROOT@"), root, "@ROOT@")
 	return rep
 }
 
