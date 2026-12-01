@@ -302,6 +302,9 @@ func renderText(r Result) string {
 	if r.Failure != nil {
 		b.WriteString("\n" + renderSummary(*r.Failure))
 	}
+	if r.Problems != nil {
+		b.WriteString("\n" + renderProblems(r.Problems))
+	}
 	if r.FixSuggestion != "" {
 		b.WriteString("\n[fix suggestion - from Runefile || failure hooks]\n")
 		b.WriteString(r.FixSuggestion)

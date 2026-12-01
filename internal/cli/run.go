@@ -384,6 +384,11 @@ type engine struct {
 	// fix-suggestion section (spec 022). Nil on the CLI path: hook output
 	// streams to the terminal like any task's.
 	failHookOut io.Writer
+
+	// problems, when set (MCP path), reads the output of every body of a
+	// task with [problems] (spec 063). Nil on the CLI path: a person's run
+	// is never parsed.
+	problems *problemRuns
 }
 
 // resolveRoots turns CLI task invocations into scheduler roots. Bare `rune`
@@ -710,9 +715,19 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	}
 
 	sel := rt.Select(task, e.settings)
+	stderr := io.Writer(e.opts.Stderr)
+	// A task with [problems] on an agent's call has its own output read as
+	// it is written, before any cut of the call's streams (spec 063).
+	finishProblems := func(error) {}
+	if spec, ok := task.Problems(); ok && e.problems != nil {
+		stdout, stderr, finishProblems = e.problems.start(task.Name, spec, dir, stdout, stderr)
+	}
 	var err error
 	if e.sandbox != nil {
-		err = e.runConfined(task, sel, lines, dir, env, stdout)
+		err = e.runConfined(task, sel, lines, dir, env, stdout, stderr)
+		// Before the returns below: a worker that died still printed what
+		// its body wrote, and a body that never started gets no report.
+		finishProblems(err)
 		var (
 			notStarted *sandboxStartError
 			died       *sandboxWorkerError
@@ -730,7 +745,15 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 			fmt.Fprintln(e.opts.Stderr, hintLine(task.Name, task.Attr(ast.AttrNetwork) != nil, e.sandbox.workspace))
 		}
 	} else {
-		err = e.runExecutor(task, sel, lines, dir, env, stdout)
+		// A body cancelled before it started gets no report, as in the
+		// sandbox; its error is still the one returned.
+		cancelled := e.ctx.Err()
+		err = e.runExecutor(task, sel, lines, dir, env, stdout, stderr)
+		if cancelled != nil {
+			finishProblems(&bodyNotRunError{err: cancelled})
+		} else {
+			finishProblems(err)
+		}
 	}
 	var usage *UsageError
 	if errors.As(err, &usage) {
@@ -748,15 +771,15 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 }
 
 // runExecutor runs a body in this process with the executor selected for it.
-func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout io.Writer) error {
+func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
 	switch sel.Kind {
 	case rt.KindAgent:
-		return e.executeAgent(task, lines, dir, env)
+		return e.executeAgent(task, lines, dir, env, stdout, stderr)
 	case rt.KindShell:
 		return shell.Run(e.ctx, task.Name, lines, shell.Options{
 			Stdin:     e.opts.Stdin,
 			Stdout:    stdout,
-			Stderr:    e.opts.Stderr,
+			Stderr:    stderr,
 			Dir:       dir,
 			Env:       env,
 			Quiet:     e.settings.Quiet || e.opts.Quiet,
@@ -771,7 +794,7 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 		return interp.Run(e.ctx, task.Name, script, sel.Command, span, interp.Options{
 			Stdin:  e.opts.Stdin,
 			Stdout: stdout,
-			Stderr: e.opts.Stderr,
+			Stderr: stderr,
 			Dir:    dir,
 			Env:    env,
 		})

@@ -370,6 +370,7 @@ Attributes sit on their own line(s) above a task in `[...]`:
 [agent-allow(env="staging")]    # the only value an agent may run the task with
 [agent-output(tail="50")]       # an agent's result keeps the last 50 lines of each stream
 [agent-summary]                 # a failed call from an agent gets a failure summary
+[problems("go")]                # an agent's result lists the problems the output reports
 [reuse]                         # with --reuse-key, a trusted receipt may stand in for the run
 [plan(file="tfplan", summary="tfplan.txt")]  # the task makes a plan, which Rune stores
 [applies("plan")]               # runs only with the approved plan of the named task, once
@@ -421,6 +422,32 @@ the attributes of the task an agent calls count. On the command line both change
 every line is printed. An unknown or repeated argument, a missing `tail`, a value out of
 range, and a second attribute of either kind on one task are each a static error
 (`RUNE2021`). See [Short results for noisy tasks](mcp.md#short-results-for-noisy-tasks).
+
+`[problems("ADAPTER")]` names a parser for the task's output. When an AI agent calls a
+task over MCP, every task of the call that declares it has its own output read as it is
+written, before any cut, and the result lists the problems it reports: the message, the
+severity and, when the tool printed them, the file, line, column, code, test and package.
+The adapters are `go` (`go build`, `go vet`, `go test`), `tsc`, `eslint`, `pytest` and
+`tofu` (`tofu validate`). `format="json"` reads the native JSON output of `go test -json`,
+`eslint --format json` and `tofu validate -json`, and `report="build/junit.xml"` reads the
+JUnit XML file `pytest --junitxml=build/junit.xml` writes; Rune never adds these flags to
+the command. The exit status never depends on the parser. On the command line the attribute
+changes nothing. An unknown adapter or argument, a format the adapter does not read, a
+`report` on another adapter or outside the task's directory, and a second `[problems]` on
+one task are each a static error (`RUNE2023`). See
+[Problems from task output](mcp.md#problems-from-task-output).
+
+```rune
+# Run the tests.
+[problems("go")]
+test:
+    go test ./...
+
+# Lint for agents, in ESLint's JSON.
+[problems("eslint", format="json")]
+lint:
+    npx eslint --format json .
+```
 
 `[plan(file="...", summary="...")]` marks a task that makes a plan, and `[applies("<task>")]`
 marks the task that applies the plan of the named plan task. The apply task runs only with

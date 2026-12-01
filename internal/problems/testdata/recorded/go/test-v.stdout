@@ -1,0 +1,47 @@
+FAIL	example.com/app/internal/broken [build failed]
+=== RUN   TestPanic
+--- FAIL: TestPanic (0.00s)
+panic: assignment to entry in nil map [recovered, repanicked]
+
+goroutine 35 [running]:
+testing.tRunner.func1.2({0x6b7290, 0x6eef10})
+	/usr/local/go/src/testing/testing.go:2125 +0x232
+testing.tRunner.func1()
+	/usr/local/go/src/testing/testing.go:2128 +0x329
+panic({0x6b7290?, 0x6eef10?})
+	/usr/local/go/src/runtime/panic.go:859 +0x125
+example.com/app/internal/crash.Set(...)
+	@ROOT@/internal/crash/crash.go:5
+example.com/app/internal/crash.TestPanic(0xbd145e50248?)
+	@ROOT@/internal/crash/crash_test.go:6 +0x29
+testing.tRunner(0xbd145e50248, 0x6d4d28)
+	/usr/local/go/src/testing/testing.go:2195 +0xea
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x4d4
+FAIL	example.com/app/internal/crash	0.006s
+=== RUN   TestTwo
+--- PASS: TestTwo (0.00s)
+PASS
+ok  	example.com/app/internal/ok	0.003s
+=== RUN   TestWords
+    parse_test.go:7: Words("a b") = 3, want 2
+--- FAIL: TestWords (0.00s)
+=== RUN   TestTable
+=== RUN   TestTable/empty
+    parse_test.go:19: Words("") = 1, want 0
+        second line of the message
+=== RUN   TestTable/one
+    parse_test.go:19: Words("a") = 2, want 1
+        second line of the message
+--- FAIL: TestTable (0.00s)
+    --- FAIL: TestTable/empty (0.00s)
+    --- FAIL: TestTable/one (0.00s)
+=== RUN   TestFailNoMessage
+--- FAIL: TestFailNoMessage (0.00s)
+=== RUN   TestLogThenPass
+    parse_test.go:30: only a log line
+--- PASS: TestLogThenPass (0.00s)
+FAIL
+FAIL	example.com/app/internal/parse	0.004s
+FAIL	example.com/app/internal/vetme [build failed]
+FAIL

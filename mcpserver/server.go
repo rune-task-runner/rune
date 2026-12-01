@@ -44,6 +44,12 @@ type Result struct {
 	// lines and FixSuggestion, and drops the summary of a call that
 	// succeeded.
 	Failure *FailureSummary
+	// Problems is what the tasks with [problems] that ran in the call
+	// reported (spec 063). The engine sets each report and its problems,
+	// masked; the server bounds them, lists the problems, and renders them
+	// in the text and the structured content. Nil means no such task ran,
+	// and the result is what it was before spec 063.
+	Problems *Problems
 }
 
 // ParamInfo describes a task parameter for input-schema derivation.

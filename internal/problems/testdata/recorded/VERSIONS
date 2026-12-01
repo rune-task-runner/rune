@@ -1,0 +1,9 @@
+# Versions the recordings were made with (spec 063). Each tool ran in
+# the image below, as the caller's user, on a copy of its project in
+# ../projects; the copy's absolute path is written as @ROOT@.
+go: go version go1.27.4 linux/amd64
+tsc: typescript Version 5.9.3
+eslint: eslint v9.39.5
+pytest: pytest 8.4.2
+tofu: OpenTofu v1.10.10
+images: golang:1.27-bookworm, node:22-bookworm, python:3.13-slim-bookworm, ghcr.io/opentofu/opentofu:1.10

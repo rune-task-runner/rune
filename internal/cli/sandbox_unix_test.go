@@ -689,7 +689,7 @@ func agentTaskEngine(t *testing.T) (*engine, *bytes.Buffer, *bytes.Buffer) {
 }
 
 func runAgentTask(eng *engine) error {
-	return eng.executeAgent(eng.tasks["review"], []shell.Line{{Text: "Review."}}, eng.workDir, os.Environ())
+	return eng.executeAgent(eng.tasks["review"], []shell.Line{{Text: "Review."}}, eng.workDir, os.Environ(), eng.opts.Stdout, eng.opts.Stderr)
 }
 
 // Spec 053: the [context] task and the endpoint of an (agent) task a person

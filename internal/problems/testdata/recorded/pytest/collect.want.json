@@ -1,0 +1,16 @@
+{
+  "Found": 1,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "ModuleNotFoundError: No module named 'missing_module'",
+      "Severity": "error",
+      "File": "broken/test_broken.py",
+      "Line": 0,
+      "Column": 0,
+      "Code": "",
+      "Package": "",
+      "Test": ""
+    }
+  ]
+}

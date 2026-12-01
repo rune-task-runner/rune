@@ -104,6 +104,10 @@ func (p *parser) parseAttrItem() *ast.Attribute {
 		p.parseNamedStringArgs(a, "an argument name", "a number of lines")
 		return a
 
+	case ast.AttrProblems:
+		p.parseProblemsArgs(a)
+		return a
+
 	default:
 		// Unknown attribute: parse and discard any parenthesized payload so the
 		// analyzer can report it without a parse cascade.
@@ -173,6 +177,36 @@ func (p *parser) parseNamedStringArgs(a *ast.Attribute, nameWhat, valueWhat stri
 	}
 	p.skipToCloseParen()
 	if rp, ok := p.accept(token.RPAREN); ok {
+		a.Sp = a.Sp.To(rp.Span)
+	}
+}
+
+// parseProblemsArgs parses problems("adapter", name="value", ...): the
+// adapter's string into a.Str, then named string arguments into a.Allow, as
+// parseNamedStringArgs does (spec 063). One mistake gives one error.
+func (p *parser) parseProblemsArgs(a *ast.Attribute) {
+	if _, ok := p.expect(token.LPAREN, "to open problems(...)"); !ok {
+		return
+	}
+	ok := false
+	if s, found := p.accept(token.STRING); found {
+		a.Str, a.StrSp = s.Lit, s.Span
+		ok = true
+		for ok && p.curKind() == token.COMMA {
+			p.advance()
+			ok = p.parseNamedStrings(a, "an argument name", "the argument's value")
+		}
+	} else {
+		p.codef(diag.CodeInvalidAttribute, p.cur().Span, "problems(...) requires an adapter name: %s", ast.ProblemAdapterNames())
+	}
+	if ok {
+		if rp, closed := p.expect(token.RPAREN, "to close problems(...)"); closed {
+			a.Sp = a.Sp.To(rp.Span)
+			return
+		}
+	}
+	p.skipToCloseParen()
+	if rp, closed := p.accept(token.RPAREN); closed {
 		a.Sp = a.Sp.To(rp.Span)
 	}
 }

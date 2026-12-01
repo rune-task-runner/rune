@@ -835,7 +835,7 @@ func TestExecuteAgentRecordsTheRun(t *testing.T) {
 
 	t.Run("an agent that ends well", func(t *testing.T) {
 		eng, stdout, dir := setup(t, `printf 'url=%s' \"$RUNE_MCP_URL\"`)
-		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ()); err != nil {
+		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ(), eng.opts.Stdout, eng.opts.Stderr); err != nil {
 			t.Fatal(err)
 		}
 		if !strings.HasPrefix(stdout.String(), "url=http://127.0.0.1:") || !strings.HasSuffix(stdout.String(), "\n") {
@@ -848,7 +848,7 @@ func TestExecuteAgentRecordsTheRun(t *testing.T) {
 	})
 	t.Run("an agent that fails", func(t *testing.T) {
 		eng, _, dir := setup(t, "exit 4")
-		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ()); err == nil {
+		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ(), eng.opts.Stdout, eng.opts.Stderr); err == nil {
 			t.Fatal("no error")
 		}
 		a := auditActions(t, dir)[0]
@@ -859,7 +859,7 @@ func TestExecuteAgentRecordsTheRun(t *testing.T) {
 	t.Run("an engine with no Runefile offers no endpoint", func(t *testing.T) {
 		eng, stdout, dir := setup(t, `printf 'url=%s' \"$RUNE_MCP_URL\"`)
 		eng.file = nil
-		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ()); err != nil {
+		if err := eng.executeAgent(eng.tasks["review"], lines, eng.workDir, os.Environ(), eng.opts.Stdout, eng.opts.Stderr); err != nil {
 			t.Fatal(err)
 		}
 		if stdout.String() != "url=\n" {

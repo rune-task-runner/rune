@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="5" time="0.119" timestamp="2026-11-30T17:24:12.688521+00:00" hostname="d1c2cea97a75"><testcase classname="tests.test_app" name="test_add" time="0.001"><failure message="assert 4 == 3&#10; +  where 4 = add(1, 2)">def test_add():
+&gt;       assert add(1, 2) == 3
+E       assert 4 == 3
+E        +  where 4 = add(1, 2)
+
+tests/test_app.py:7: AssertionError</failure></testcase><testcase classname="tests.test_app" name="test_ok" time="0.000" /><testcase classname="tests.test_app.TestMath" name="test_div_zero" time="0.000"><failure message="ZeroDivisionError: division by zero">self = &lt;test_app.TestMath object at 0x7d7d009f0f50&gt;
+
+    def test_div_zero(self):
+&gt;       assert div(1, 0) == 0
+               ^^^^^^^^^
+
+tests/test_app.py:16: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = 1, b = 0
+
+    def div(a, b):
+&gt;       return a / b
+               ^^^^^
+E       ZeroDivisionError: division by zero
+
+app.py:6: ZeroDivisionError</failure></testcase><testcase classname="tests.test_app" name="test_add_table[1-1-2]" time="0.001"><failure message="assert 3 == 2&#10; +  where 3 = add(1, 1)">a = 1, b = 1, want = 2
+
+    @pytest.mark.parametrize("a,b,want", [(1, 1, 2), (2, 2, 4)])
+    def test_add_table(a, b, want):
+&gt;       assert add(a, b) == want
+E       assert 3 == 2
+E        +  where 3 = add(1, 1)
+
+tests/test_app.py:21: AssertionError</failure></testcase><testcase classname="tests.test_app" name="test_add_table[2-2-4]" time="0.001"><failure message="assert 5 == 4&#10; +  where 5 = add(2, 2)">a = 2, b = 2, want = 4
+
+    @pytest.mark.parametrize("a,b,want", [(1, 1, 2), (2, 2, 4)])
+    def test_add_table(a, b, want):
+&gt;       assert add(a, b) == want
+E       assert 5 == 4
+E        +  where 5 = add(2, 2)
+
+tests/test_app.py:21: AssertionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,26 @@
+{
+  "Found": 2,
+  "Complete": true,
+  "Problems": [
+    {
+      "Message": "Reference to undeclared input variable: An input variable with the name \"region\" has not been declared. This variable can be declared with a variable \"region\" {} block.",
+      "Severity": "error",
+      "File": "main.tf",
+      "Line": 7,
+      "Column": 11,
+      "Code": "",
+      "Package": "",
+      "Test": ""
+    },
+    {
+      "Message": "Unsupported argument: An argument named \"foo\" is not expected here.",
+      "Severity": "error",
+      "File": "main.tf",
+      "Line": 3,
+      "Column": 3,
+      "Code": "",
+      "Package": "",
+      "Test": ""
+    }
+  ]
+}

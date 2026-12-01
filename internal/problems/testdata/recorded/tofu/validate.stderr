@@ -1,0 +1,17 @@
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1mUnsupported argument[0m
+[31m│[0m [0m
+[31m│[0m [0m[0m  on main.tf line 3, in resource "terraform_data" "example":
+[31m│[0m [0m   3:   [4mfoo[0m   = "bar"[0m
+[31m│[0m [0m
+[31m│[0m [0mAn argument named "foo" is not expected here.
+[31m╵[0m[0m
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1mReference to undeclared input variable[0m
+[31m│[0m [0m
+[31m│[0m [0m[0m  on main.tf line 7, in output "region":
+[31m│[0m [0m   7:   value = [4mvar.region[0m[0m
+[31m│[0m [0m
+[31m│[0m [0mAn input variable with the name "region" has not been declared. This
+[31m│[0m [0mvariable can be declared with a variable "region" {} block.
+[31m╵[0m[0m

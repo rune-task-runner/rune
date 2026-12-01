@@ -1,0 +1,15 @@
+
+Error: Unsupported argument
+
+  on main.tf line 3, in resource "terraform_data" "example":
+   3:   foo   = "bar"
+
+An argument named "foo" is not expected here.
+
+Error: Reference to undeclared input variable
+
+  on main.tf line 7, in output "region":
+   7:   value = var.region
+
+An input variable with the name "region" has not been declared. This variable
+can be declared with a variable "region" {} block.

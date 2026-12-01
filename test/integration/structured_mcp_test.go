@@ -99,7 +99,51 @@ const structuredSchema = `{
       },
       "required": ["kind", "task", "reason", "fixSuggestion"],
       "additionalProperties": false
-    }
+    },
+    "problems": {
+      "type": "array",
+      "description": "Present when a task with [problems] ran in this call: the problems its output reported, at most 100, in the order of problemReports. Empty when none was found; an empty list does not mean the run succeeded.",
+      "items": {
+        "type": "object",
+        "description": "One problem a tool reported.",
+        "properties": {
+          "message": {"type": "string", "description": "The tool's message, with secrets masked."},
+          "severity": {"type": "string", "enum": ["error", "warning", "info"], "description": "How serious the tool said it is."},
+          "adapter": {"type": "string", "description": "The adapter that read it: go, tsc, eslint, pytest or tofu."},
+          "task": {"type": "string", "description": "The task whose output reported it."},
+          "file": {"type": "string", "description": "The file, relative to the directory of the Runefile when it is inside it."},
+          "line": {"type": "integer", "minimum": 1, "description": "The line in that file, counted from 1, as the tool printed it."},
+          "column": {"type": "integer", "minimum": 1, "description": "The column on that line, counted from 1, in the unit the tool uses."},
+          "code": {"type": "string", "description": "The tool's rule or diagnostic code."},
+          "package": {"type": "string", "description": "The Go package."},
+          "test": {"type": "string", "description": "The test that failed."}
+        },
+        "required": ["message", "severity", "adapter", "task"],
+        "additionalProperties": false
+      }
+    },
+    "problemReports": {
+      "type": "array",
+      "description": "Present with problems: one report for each run of a task with [problems] in this call, at most 20.",
+      "items": {
+        "type": "object",
+        "description": "How one run of a task was read.",
+        "properties": {
+          "task": {"type": "string", "description": "The task whose output was read."},
+          "adapter": {"type": "string", "description": "The adapter that read it."},
+          "format": {"type": "string", "description": "The format it read: text or json."},
+          "version": {"type": "integer", "description": "The version of the adapter's parser."},
+          "found": {"type": "integer", "description": "Problems the adapter recognised."},
+          "listed": {"type": "integer", "description": "Of those, the problems in the problems field."},
+          "complete": {"type": "boolean", "description": "False when the list may be missing problems; the warnings say why."},
+          "warnings": {"type": "array", "description": "What the adapter could not read.", "items": {"type": "string"}},
+          "fallback": {"type": "string", "description": "The last lines of the task's own output, when the list is incomplete or the run failed with no error listed."}
+        },
+        "required": ["task", "adapter", "format", "version", "found", "listed", "complete"],
+        "additionalProperties": false
+      }
+    },
+    "problemReportsOmitted": {"type": "integer", "description": "Present when more than 20 runs of tasks with [problems] were read: how many past the first 20 have no report here, and none of their problems in the problems field."}
   },
   "required": ["exitCode", "stdout", "stderr"],
   "additionalProperties": false

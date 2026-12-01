@@ -2,6 +2,7 @@ package language
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -74,6 +75,14 @@ func TestRegistryHasAgentOutputAttributes(t *testing.T) {
 		if !slices.Contains(names, want) {
 			t.Errorf("MatchKind(\"agent-\") = %v, want %s among them", names, want)
 		}
+	}
+}
+
+// Spec 063: completion and hover read the registry.
+func TestRegistryHasProblemsAttribute(t *testing.T) {
+	b, ok := Lookup(BuiltinAttribute, "problems")
+	if !ok || b.Signature != `[problems("go")]` || !strings.Contains(b.Documentation, "go, tsc, eslint, pytest, tofu") {
+		t.Errorf("Lookup(problems) = %+v, %v", b, ok)
 	}
 }
 

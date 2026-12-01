@@ -1,0 +1,13 @@
+# The problems attribute (spec 063): an agent's result lists the problems the output reports.
+[problems("go")]
+test:
+    @go test ./...
+
+[problems("tofu", format="json")]
+validate:
+    @tofu validate -json
+
+[problems("pytest", report="build/junit.xml")]
+[agent-summary]
+pytest:
+    @pytest --junitxml=build/junit.xml

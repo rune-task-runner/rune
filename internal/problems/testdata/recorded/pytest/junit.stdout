@@ -1,0 +1,65 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-8.4.2, pluggy-1.7.0
+rootdir: @ROOT@
+configfile: pytest.ini
+collected 5 items
+
+tests/test_app.py F.FFF                                                  [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_add ___________________________________
+
+    def test_add():
+>       assert add(1, 2) == 3
+E       assert 4 == 3
+E        +  where 4 = add(1, 2)
+
+tests/test_app.py:7: AssertionError
+____________________________ TestMath.test_div_zero ____________________________
+
+self = <test_app.TestMath object at 0x7d7d009f0f50>
+
+    def test_div_zero(self):
+>       assert div(1, 0) == 0
+               ^^^^^^^^^
+
+tests/test_app.py:16: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+a = 1, b = 0
+
+    def div(a, b):
+>       return a / b
+               ^^^^^
+E       ZeroDivisionError: division by zero
+
+app.py:6: ZeroDivisionError
+____________________________ test_add_table[1-1-2] _____________________________
+
+a = 1, b = 1, want = 2
+
+    @pytest.mark.parametrize("a,b,want", [(1, 1, 2), (2, 2, 4)])
+    def test_add_table(a, b, want):
+>       assert add(a, b) == want
+E       assert 3 == 2
+E        +  where 3 = add(1, 1)
+
+tests/test_app.py:21: AssertionError
+____________________________ test_add_table[2-2-4] _____________________________
+
+a = 2, b = 2, want = 4
+
+    @pytest.mark.parametrize("a,b,want", [(1, 1, 2), (2, 2, 4)])
+    def test_add_table(a, b, want):
+>       assert add(a, b) == want
+E       assert 5 == 4
+E        +  where 5 = add(2, 2)
+
+tests/test_app.py:21: AssertionError
+------------- generated xml file: @ROOT@/build/junit.xml -------------
+=========================== short test summary info ============================
+FAILED tests/test_app.py::test_add - assert 4 == 3
+FAILED tests/test_app.py::TestMath::test_div_zero - ZeroDivisionError: divisi...
+FAILED tests/test_app.py::test_add_table[1-1-2] - assert 3 == 2
+FAILED tests/test_app.py::test_add_table[2-2-4] - assert 5 == 4
+========================= 4 failed, 1 passed in 0.12s ==========================

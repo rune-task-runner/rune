@@ -1,0 +1,6 @@
+src/app.ts(5,7): error TS2322: Type 'string' is not assignable to type 'number'.
+src/chain.ts(10,5): error TS2322: Type 'string' is not assignable to type 'number'.
+src/my file.ts(2,21): error TS2552: Cannot find name 'nam'. Did you mean 'name'?
+src/nested.ts(7,14): error TS2322: Type 'Source' is not assignable to type '{ x: { y: string; }; }'.
+  The types of 'x.y' are incompatible between these types.
+    Type 'number' is not assignable to type 'string'.

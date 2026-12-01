@@ -1,0 +1,22 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-8.4.2, pluggy-1.7.0
+rootdir: @ROOT@
+configfile: pytest.ini
+collected 0 items / 1 error
+
+==================================== ERRORS ====================================
+____________________ ERROR collecting broken/test_broken.py ____________________
+ImportError while importing test module '@ROOT@/broken/test_broken.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/local/lib/python3.13/importlib/__init__.py:88: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+broken/test_broken.py:1: in <module>
+    import missing_module
+E   ModuleNotFoundError: No module named 'missing_module'
+--------- generated xml file: @ROOT@/build/junit-collect.xml ---------
+=========================== short test summary info ============================
+ERROR broken/test_broken.py
+!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+=============================== 1 error in 0.19s ===============================
