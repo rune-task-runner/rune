@@ -50,11 +50,21 @@ func writeOrphanRecord(dir string, rec orphanRecord) (string, error) {
 // removed when its service is gone too, and kept with a warning when the
 // service may still run. A record that cannot be read is reported.
 func checkServiceOrphans(dir string, warn func(string)) {
-	entries, err := os.ReadDir(dir)
+	info, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return
+	case err == nil && !info.IsDir():
+		// Not left to ReadDir: Windows reads a file as an empty directory
+		// or a missing one.
+		err = errors.New("it is not a directory")
+	}
+	var entries []fs.DirEntry
+	if err == nil {
+		entries, err = os.ReadDir(dir)
+	}
 	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			warn(fmt.Sprintf("the service records in %s cannot be read: %v", dir, err))
-		}
+		warn(fmt.Sprintf("the service records in %s cannot be read: %v", dir, err))
 		return
 	}
 	for _, entry := range entries {

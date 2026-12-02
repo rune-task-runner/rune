@@ -158,7 +158,7 @@ func TestCheckServiceOrphans(t *testing.T) {
 	warnings = nil
 	checkServiceOrphans(filepath.Join(dir, "none"), func(s string) { warnings = append(warnings, s) })
 	checkServiceOrphans(other, func(s string) { warnings = append(warnings, s) })
-	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "the service records in "+other+" cannot be read: ") {
+	if len(warnings) != 1 || warnings[0] != "the service records in "+other+" cannot be read: it is not a directory" {
 		t.Errorf("warnings = %q", warnings)
 	}
 }
