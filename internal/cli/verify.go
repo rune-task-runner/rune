@@ -345,6 +345,8 @@ func reasonText(v receipt.Verdict, at string) string {
 		return "a cache hit, not a run"
 	case receipt.ReasonIncomplete:
 		return "the run was not fully observed"
+	case receipt.ReasonService:
+		return "a service run, not evidence that the task passes"
 	case receipt.ReasonNoSnapshot:
 		return "the run was not in a git repository"
 	case receipt.ReasonChangedDuringRun:

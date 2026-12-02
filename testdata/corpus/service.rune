@@ -1,0 +1,12 @@
+# The service attribute (spec 064): the task runs until it is stopped; over MCP it is four tools.
+[service(ready="http://localhost:3000/health")]
+[network]
+dev port="3000": build
+    @npm run dev -- --port {{port}}
+
+[service(ready="http://[::1]:8080/", timeout="90s")]
+api:
+    @./api serve
+
+build:
+    @npm run build

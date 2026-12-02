@@ -659,6 +659,217 @@ a file 256, a code 64, a package or a test 256, a warning 256 (5 per report) and
 `complete: false` and a warning that says why. The [audit log](#the-audit-log) records no
 problem.
 
+## Service tasks
+
+A task's tool call ends when its body ends. A development server does not end, so an agent
+that starts one as a plain task either waits until the call times out or loses the process
+and its output. A service task is a task Rune keeps running between calls, for the session
+that started it:
+
+```rune
+# Start the example server for development.
+[service(ready="http://localhost:3000/health", timeout="30s")]
+[network]
+dev delay="1s":
+    go run ./server.go -addr 127.0.0.1:3000 -delay {{quote(delay)}}
+```
+
+The start returns once `ready` answers. The service keeps running after the call, and
+later calls of the same session check it, read its output and stop it. On the command line
+nothing changes: `rune dev` runs the body in the foreground. The attribute's rules are in
+the [Runefile guide](runefile.md#attributes). A runnable copy is
+[docs/examples/dev-server](examples/dev-server/README.md).
+
+### The four tools
+
+A service task is four tools, and has no tool of its own name. For the task `dev` they are
+`dev__start`, `dev__status`, `dev__logs` and `dev__stop`; for the task `dev` of the module
+`web`, `web__dev__start` and so on. They exist when the task would be a tool: public,
+available on the host's OS, and not hidden by `--allow` or `--deny`, which name the task
+(`dev`, `web::dev`). Each description starts with the task's doc comment.
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `T__start` | The task's parameters, with the task tool's schema | Starts the service and returns once it is ready |
+| `T__status` | None | Says the state of this session's instance, and checks it once when it runs |
+| `T__logs` | `lines`, 1 to 1000, 100 by default | Returns the last lines of each stream |
+| `T__stop` | None | Stops this session's instance and every process it started |
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| start | absent | the task's | absent | the task's |
+| status | true | false | absent | false |
+| logs | true | false | absent | false |
+| stop | absent | false | true | false |
+
+The start passes every gate a task's call passes: `[confirm]` grants and approvals,
+`[agent-allow]`, argument checks and the sandbox. Status, logs and stop run no task code
+and need no grant: they act only on the calling session's instance, and no argument names a
+process.
+
+### Starting
+
+A start binds the arguments, then runs the task's dependencies as a call runs them, each
+with its own sandbox and receipt. Then Rune launches the body and waits for it to be ready:
+
+1. Before the launch, Rune connects to the address of `ready` for at most 1 second. If
+   something answers there, the start fails with `the address localhost:3000 is already in
+   use; nothing was started`: an unrelated process on the port is not the new service.
+2. After the launch, Rune sends a `GET` to `ready` every 500 ms, each limited to 2 seconds.
+   It follows no redirect and uses no proxy. A status from 200 to 399 means ready.
+3. If no check passes within `timeout` (60 seconds by default), or the body exits first, or
+   the call is cancelled, or `T__stop` is called, the start fails and every process the
+   body started is ended before the result returns.
+
+A failed start is an error result that names the cause and holds the last 20 lines of each
+stream. A ready service keeps running when the call that started it ends.
+
+A session has at most one instance of each service task:
+
+| The session's instance | A start with the same arguments | A start with other arguments |
+|---|---|---|
+| none, or one that failed, exited or was stopped | starts a new instance | starts a new instance |
+| starting | waits for that start and returns its result | is refused |
+| ready or unhealthy | returns it, `already running` | is refused: stop it first |
+| stopping | is refused | is refused |
+
+Arguments are compared after defaults, as the task runs with them. An instance started
+from an earlier definition of the task, before the Runefile changed, is refused too, so an
+agent never reuses a service that no longer matches the Runefile. A server runs at most 16
+services at a time.
+
+### What the tools return
+
+Start, status and stop return the state of the instance:
+
+| State | Meaning |
+|---|---|
+| `none` | The session has no instance of the task |
+| `starting` | Launched, not ready yet |
+| `ready` | The last check passed |
+| `unhealthy` | It runs, and the last check did not pass |
+| `failed` | It never became ready |
+| `exited` | It ended by itself after it was ready |
+| `stopping` | A stop is ending its processes |
+| `stopped` | It was stopped |
+
+A ready start is not a promise that the service stays healthy: `T__status` checks it again,
+and reports `unhealthy` or `exited` when it is no longer ready.
+
+This is a session of the example over stdio, with the sandbox enforced (`rune mcp` built
+from this repository, on Linux with bubblewrap). The first start includes compiling the
+server with `go run`:
+
+```text
+dev: ready at http://localhost:3000/health after 16.5s (instance 34308d159b063530)
+dev: already running, ready since 19:27:43 UTC (instance 34308d159b063530)
+dev: ready, checked 19:27:43 UTC: 200 (instance 34308d159b063530)
+dev: instance 34308d159b063530, ready; last 5 lines of stdout (1 written), of stderr (0 written)
+listening on 127.0.0.1:3000
+dev: stopped at 19:27:43 UTC: requested (instance 34308d159b063530)
+```
+
+The structured content of the stop in that session:
+
+```json
+{"arguments":{"delay":"1s"},"check":{"status":200},"checked":"2026-12-02T19:27:43.500Z","ended":"2026-12-02T19:27:43.693Z","exitCode":143,"instance":"34308d159b063530","ready":"http://localhost:3000/health","readyAt":"2026-12-02T19:27:43.366Z","reason":"requested","started":"2026-12-02T19:27:26.839Z","state":"stopped","task":"dev"}
+```
+
+| Field | Present | Meaning |
+|---|---|---|
+| `task`, `state`, `ready` | always | The task, the state, the readiness URL |
+| `instance`, `arguments` | with an instance | The instance id, and the arguments it runs with, masked |
+| `started`, `readyAt`, `ended`, `checked` | once reached | UTC times with milliseconds |
+| `exitCode` | when known | The body's exit status |
+| `reason` | `failed`, `exited`, `stopped` | The cause of a failed start (`deadline`, `in-use`, `exited`, `cancelled`, `stopped`, `worker`), `exited`, or the reason of the stop |
+| `check` | after a check | `{"status": N}` or `{"error": "text"}` |
+| `already` | start | `true` when the instance was already running |
+| `stdout`, `stderr` | a failed start | The last 20 lines of each stream |
+
+`T__logs` returns the last `lines` lines of stdout and stderr, each on its own, and a
+`streams` object with how many lines and bytes each stream wrote, how many the result keeps,
+and whether a line was cut. Rune keeps the last 256 KiB of each stream of an instance, also
+when one line is longer than that, and a result holds at most the server's output limit per
+stream. Secrets are masked before the output is kept, as in a task's result.
+
+### Stopping
+
+`T__stop` asks the service to end, waits up to 10 seconds, then kills every process that is
+left, and returns when they have ended. A stop of a starting instance cancels the start. A
+stop with nothing running says so and is not an error: `dev: nothing to stop: no instance in
+this session`.
+
+### Sessions and the lease
+
+A service belongs to the session that started it. Another session, over HTTP another
+client, sees no instance of it and cannot stop it, whatever task name it calls.
+
+| Session | Ends when | Its services |
+|---|---|---|
+| `rune mcp` (stdio) | Its input closes | Stop, reason `session-ended`, before the server exits |
+| `rune serve --http` | The client ends the session with `DELETE` | Stop, reason `session-ended` |
+| `rune serve --http` | The session is idle for the lease | Stop, reason `lease-expired`; the session stays, and a later status says why |
+| The endpoint of an `agent` task | The agent task ends | Stop, reason `server-shutdown` |
+| Any | The server shuts down | Stop, reason `server-shutdown` |
+
+The lease is 30 minutes, set with `rune serve --http --service-lease` from `1m` to `24h`.
+A session is idle when it has no request being answered and no start in progress; each
+request renews the lease when it arrives and when it is answered. The end of one request,
+or a dropped event stream, ends nothing. A reload that removes a service task stops its
+running instances with reason `reload`. A reload that changes the task leaves them running,
+and a start of the changed task is refused until the earlier instance is stopped.
+
+### What is left when a server dies
+
+Rune ends a service's processes with the service, including a process that detached
+itself, where the OS lets it:
+
+| Where | What Rune owns | Ends when the server is killed | What can escape |
+|---|---|---|---|
+| Linux, sandbox enforced | The sandbox's PID namespace | Yes | Nothing |
+| Linux and macOS, sandbox off | The process group | Not always: a worker that outlives the server asks the group to end, as a stop does; on Linux the worker is killed with the server | A process that starts a session or group of its own |
+| Windows, sandbox off | A job object | Yes, the job closes with the server | A process created with breakaway allowed |
+
+Outside the sandbox, a service has a record in `.rune/services/` while it runs. When
+`rune mcp` or `rune serve` starts, it reads the records that a killed server left. A record
+whose service is gone is removed. For one whose processes may still run, the server warns,
+and keeps the record until they are gone:
+
+```text
+warning: service "dev" (instance 3f2a9c1e07b5a448) of an earlier server may still be running as process group 4127; end it with: kill -TERM -4127
+```
+
+On Windows the command is `taskkill /T /F /PID <pid>`. Graceful stop is not available on
+Windows: a stop ends the job's processes at once.
+
+### In the sandbox
+
+A service runs in [the sandbox](#the-sandbox) as a call does: it writes only in the project,
+and without `[network]` it has no network. Its readiness checks run inside its namespace, on
+its own loopback, so a service without `[network]` can be ready on a port the host already
+uses, and nothing on the host can reach it. With `[network]` the service shares the host's
+network, so a browser or a test on the host can reach it; the address check before the
+launch then also sees what the host runs. A running service never changes the sandbox of
+another call.
+
+### Records
+
+Each of the four tools is a call in the [audit log](#the-audit-log). The end of a start
+that became ready is `completed` with exit code 0; a failed start is `failed`, with the
+body's exit code when it exited. Each event of an instance is a `service` record that names
+the instance and the call that started it: `ready` (with the time it took), `failed`,
+`exited` and `stopped`, with the reason. `rune log` prints the events under that call:
+
+```text
+10:04:11  completed  dev__start  exit 0  2.4s  claude-code 2.1.0  b81e04f7a2c9d310
+          service dev 3f2a9c1e07b5a448 ready after 2.4s
+          service dev 3f2a9c1e07b5a448 stopped at 10:12:40: requested
+```
+
+With `set receipts`, a service run writes one receipt when it ends, with the status
+`service`; it is never evidence that the task passes. See
+[Receipts](how-to/receipts.md#what-a-receipt-records).
+
 ## Reloading
 
 A running server follows its Runefile. It watches the Runefile and every file it imports or
@@ -1642,8 +1853,9 @@ A task that needs one is a task for a person to run, or for a server started wit
 ### Processes end with their body
 
 Every process a body starts ends when the body ends, when the call is cancelled, and when
-the server stops. This includes a process that detached itself. A task that starts a
-service for later calls does not work when confined.
+the server stops. This includes a process that detached itself. A body that starts a
+process in the background for later calls loses it when the body ends; a
+[service task](#service-tasks) keeps one running, confined, until it is stopped.
 
 ### When a task fails in the sandbox
 
@@ -1728,6 +1940,7 @@ attempts as well as the runs.
 | The approval decision and the tasks it covered | At the end |
 | The tasks the operator's `--allow-destructive` allowed | At the end |
 | The id and digest of the plan the call stored or applied | At the end |
+| The events of a service: ready, failed, exited, stopped | When they happen, as `service` records |
 
 A request that is not a tool call, such as `initialize` or `tools/list`, gets one record
 with its method, session, client and duration, and nothing of its content. A request
@@ -1811,7 +2024,7 @@ The times are UTC, whatever `--tz` says.
 | Field | Meaning |
 |---|---|
 | `schemaVersion` | `1` |
-| `type` | `call`, `agent-run`, `request` or `auth-failure` |
+| `type` | `call`, `agent-run`, `request`, `auth-failure` or `service` |
 | `id` | The invocation id: 16 hex digits |
 | `start`, `end` | UTC times. `end` is absent for an incomplete action |
 | `durationMs` | Whole milliseconds, measured on a monotonic clock |
@@ -1833,6 +2046,7 @@ The times are UTC, whatever `--tz` says.
 | `project` | `runefile`, `definitionDigest`, `configDigest` and `git` |
 | `method` | The method of a request |
 | `remote`, `suppressed` | The address of an authentication failure, and how many failures were left out before it |
+| `event`, `instance`, `call`, `reason`, `readyMs` | For a `service` record: the event, the instance, the call that started it, the cause or stop reason, and for `ready` how long the start took |
 
 The approval decisions are `approved`, `declined`, `dismissed`, `not-given`, `timed-out`,
 `no-answer`, `cancelled`, `runefile-changed` and `cannot-ask`.

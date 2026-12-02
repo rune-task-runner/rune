@@ -108,6 +108,10 @@ func (p *parser) parseAttrItem() *ast.Attribute {
 		p.parseProblemsArgs(a)
 		return a
 
+	case ast.AttrService:
+		p.parseNamedStringArgs(a, "an argument name", "the argument's value")
+		return a
+
 	default:
 		// Unknown attribute: parse and discard any parenthesized payload so the
 		// analyzer can report it without a parse cascade.

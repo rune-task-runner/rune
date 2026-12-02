@@ -109,6 +109,10 @@ type TaskInfo struct {
 	// does not approve a plan. Without Options.AskApproval, an ApprovalEngine
 	// and a client that can show a form, the call is refused.
 	AppliesPlan string
+	// Service, when set, makes the task a service (spec 064): it is four
+	// tools, T__start, T__status, T__logs and T__stop, and no tool of its
+	// own name. The engine must be a ServiceEngine to start it.
+	Service *ServiceInfo
 }
 
 // check validates one string value against the parameter's advertised
@@ -292,6 +296,9 @@ type Options struct {
 	// tool call is reported before anything of it runs, and again when it
 	// ends (spec 052). Nil records nothing.
 	Audit Auditor
+	// ServiceLease is how long an HTTP session keeps its services without
+	// a request (spec 064). Zero or less means DefaultServiceLease.
+	ServiceLease time.Duration
 }
 
 // Server wraps an mcp.Server built from a Runefile's tasks.
@@ -317,6 +324,9 @@ type Server struct {
 	instance     string
 	authFailures authLimiter
 	now          func() time.Time
+
+	// services holds the instances of service tasks (spec 064).
+	services *services
 }
 
 // New builds an MCP server exposing engine's tasks as tools, except those
@@ -335,6 +345,11 @@ func New(engine Engine, opts Options) *Server {
 	for _, name := range opts.AllowDestructive {
 		srv.granted[name] = true
 	}
+	var report func(AuditServiceEvent)
+	if sa, ok := opts.Audit.(ServiceAuditor); ok {
+		report = sa.ServiceEvent
+	}
+	srv.services = newServices(opts.ServiceLease, report)
 	srv.instructions.Store(&opts.Instructions)
 	srv.mcp = mcp.NewServer(
 		&mcp.Implementation{Name: "rune", Version: opts.Version},
@@ -400,6 +415,24 @@ func toolName(name string) string {
 func toolFor(t TaskInfo) *mcp.Tool {
 	destructive := t.Destructive || len(t.DestructiveReach) > 0 || t.AppliesPlan != ""
 	network := t.Network
+	return &mcp.Tool{
+		Name:        toolName(t.Name),
+		Description: describeTask(t),
+		InputSchema: inputSchema(t.Params),
+		// The same for every tool, on every load, so it never makes a
+		// reload look like a change to the tool list.
+		OutputSchema: outputSchema(),
+		Annotations: &mcp.ToolAnnotations{
+			DestructiveHint: &destructive,
+			OpenWorldHint:   &network,
+			ReadOnlyHint:    t.ReadOnly,
+		},
+	}
+}
+
+// describeTask is the description of a task's tool: its doc, its Returns:
+// trailer, its agent policy and the plan it applies.
+func describeTask(t TaskInfo) string {
 	desc := t.Doc
 	if t.Returns != "" {
 		// No trailer is invented when [returns] is absent (spec 023 US3).
@@ -420,19 +453,7 @@ func toolFor(t TaskInfo) *mcp.Tool {
 		}
 		desc += fmt.Sprintf("Plan approval: applies the plan made by task %q. Every call asks the person at the client to approve that plan.", t.AppliesPlan)
 	}
-	return &mcp.Tool{
-		Name:        toolName(t.Name),
-		Description: desc,
-		InputSchema: inputSchema(t.Params),
-		// The same for every tool, on every load, so it never makes a
-		// reload look like a change to the tool list.
-		OutputSchema: outputSchema(),
-		Annotations: &mcp.ToolAnnotations{
-			DestructiveHint: &destructive,
-			OpenWorldHint:   &network,
-			ReadOnlyHint:    t.ReadOnly,
-		},
-	}
+	return desc
 }
 
 // restricted reports whether an agent may pass only AgentValues for p.

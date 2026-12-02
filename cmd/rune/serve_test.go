@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -33,6 +34,36 @@ func TestValidateServeFlags(t *testing.T) {
 		if (err != nil) != c.wantErr {
 			t.Errorf("%s: validateServeFlags(%v,%q,%q) err=%v, wantErr=%v",
 				c.name, c.useHTTP, c.addr, c.tokenFile, err, c.wantErr)
+		}
+	}
+}
+
+// Spec 064: --service-lease only with --http, from 1m to 24h.
+func TestValidateServiceLease(t *testing.T) {
+	cases := []struct {
+		name    string
+		useHTTP bool
+		given   bool
+		lease   time.Duration
+		wantErr string
+	}{
+		{"not given", false, false, 0, ""},
+		{"http and in range", true, true, 2 * time.Hour, ""},
+		{"the lower bound", true, true, time.Minute, ""},
+		{"the upper bound", true, true, 24 * time.Hour, ""},
+		{"without http", false, true, time.Hour, "--service-lease requires --http"},
+		{"too short", true, true, 59 * time.Second, "--service-lease 59s is outside 1m to 24h"},
+		{"too long", true, true, 25 * time.Hour, "--service-lease 25h0m0s is outside 1m to 24h"},
+	}
+	for _, c := range cases {
+		err := validateServiceLease(c.useHTTP, c.given, c.lease)
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: err = %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.HasPrefix(err.Error(), c.wantErr)):
+			t.Errorf("%s: err = %v, want %q", c.name, err, c.wantErr)
+		case err != nil && !errors.As(err, new(*cli.UsageError)):
+			t.Errorf("%s: %v is not a usage error", c.name, err)
 		}
 	}
 }

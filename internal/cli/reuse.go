@@ -147,7 +147,7 @@ func (e *engine) tryReuse(task *ast.Task, params eval.Args, run *receiptRun, inp
 		e.notReused(task, "the Runefile or an import is outside the repository or ignored: "+s.runefiles[i].Path)
 		return false
 	}
-	switch uncovered, err := e.uncoveredInputs(inputs, mask); {
+	switch uncovered, err := e.uncoveredInputs(e.ctx, inputs, mask); {
 	case err != nil:
 		e.notReused(task, "the declared inputs could not be checked: "+err.Error())
 		return false

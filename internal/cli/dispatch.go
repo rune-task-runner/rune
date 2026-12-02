@@ -76,6 +76,10 @@ type Options struct {
 	// MCPNoReload is --no-reload: rune serve keeps the tasks it read at
 	// start and watches no file. Only ServeMCP reads it (spec 043).
 	MCPNoReload bool
+	// MCPServiceLease is --service-lease: how long an HTTP session keeps its
+	// services without a request. Zero means the server's default. Only
+	// ServeMCP reads it (spec 064).
+	MCPServiceLease time.Duration
 	// ReceiptKey is RUNE_RECEIPT_KEY, the PEM private key receipts are
 	// signed with in CI. cmd/rune removes the variable from the process
 	// environment once it is read, so no task inherits it (spec 060).

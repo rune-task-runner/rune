@@ -358,10 +358,14 @@ func printLogText(w io.Writer, actions []audit.Action, rng logRange, runefile st
 	if rng.oneDay {
 		layout = logTimeLayout
 	}
+	actions, services := nestServices(actions)
 	rows := make([]logRow, len(actions))
 	var width [7]int
 	for i, a := range actions {
 		rows[i] = rowOf(a, rng.loc, layout)
+		for _, ev := range services[a.ID] {
+			rows[i].details = append(rows[i].details, "service "+serviceText(ev, rng.loc))
+		}
 		for c, text := range rows[i].cols {
 			width[c] = max(width[c], utf8.RuneCountInString(text))
 		}
@@ -397,7 +401,7 @@ func rowOf(a audit.Action, loc *time.Location, layout string) logRow {
 	}
 	switch a.Type {
 	case audit.TypeCall:
-		row.cols[2] = strings.TrimSpace(printableLine(cmp.Or(a.Task, a.Tool)) + " " + logArgsText(a.Arguments))
+		row.cols[2] = strings.TrimSpace(printableLine(callName(a)) + " " + logArgsText(a.Arguments))
 	case audit.TypeAgentRun:
 		row.cols[2] = "agent " + printableLine(a.Task)
 	case audit.TypeAuthFailure:
@@ -409,6 +413,12 @@ func rowOf(a audit.Action, loc *time.Location, layout string) logRow {
 	case audit.TypeRequest:
 		row.cols[1] = audit.TypeRequest
 		row.cols[2] = printableLine(a.Method)
+	case audit.TypeService:
+		// A service event the listing does not show under its call: the
+		// last column names that call.
+		row.cols[1] = audit.TypeService
+		row.cols[2] = serviceText(a, loc)
+		row.cols[6] = "call " + printableLine(a.Call)
 	default:
 		row.cols[1] = printableLine(a.Type)
 	}
@@ -454,6 +464,60 @@ func rowOf(a audit.Action, loc *time.Location, layout string) logRow {
 		row.details = append(row.details, fmt.Sprintf("no completion was recorded: the %s is still running or the server stopped", what))
 	}
 	return row
+}
+
+// callName is what the row of a call names: the task, or the tool when it
+// is one of the four tools of a service task (spec 064), which share the
+// task.
+func callName(a audit.Action) string {
+	if a.Task == "" || a.Tool == "" || a.Tool == ast.ToolName(a.Task) {
+		return cmp.Or(a.Task, a.Tool)
+	}
+	return a.Tool
+}
+
+// nestServices takes out of actions the service events whose start call is
+// listed, and returns them by that call's id.
+func nestServices(actions []audit.Action) ([]audit.Action, map[string][]audit.Action) {
+	calls := map[string]bool{}
+	for _, a := range actions {
+		if a.Type == audit.TypeCall {
+			calls[a.ID] = true
+		}
+	}
+	nested := map[string][]audit.Action{}
+	kept := make([]audit.Action, 0, len(actions))
+	for _, a := range actions {
+		if a.Type == audit.TypeService && calls[a.Call] {
+			nested[a.Call] = append(nested[a.Call], a)
+			continue
+		}
+		kept = append(kept, a)
+	}
+	return kept, nested
+}
+
+// serviceText is one event of a service: the task, the instance and what
+// happened, as "dev 3f2a9c1e07b5a448 stopped at 10:12:40: requested".
+func serviceText(a audit.Action, loc *time.Location) string {
+	var what string
+	switch a.Event {
+	case mcpserver.ServiceEventReady:
+		what = "ready"
+		if a.ReadyMs != nil {
+			what += " after " + durationText(*a.ReadyMs)
+		}
+	case mcpserver.ServiceEventExited:
+		what = "exited at " + a.Start.In(loc).Format(logTimeLayout)
+		if a.ExitCode != nil {
+			what = fmt.Sprintf("exited with status %d at %s", *a.ExitCode, a.Start.In(loc).Format(logTimeLayout))
+		}
+	case mcpserver.ServiceEventStopped:
+		what = "stopped at " + a.Start.In(loc).Format(logTimeLayout) + ": " + printableLine(a.Reason)
+	default:
+		what = printableLine(a.Event) + ": " + printableLine(a.Reason)
+	}
+	return printableLine(a.Task) + " " + printableLine(a.Instance) + " " + what
 }
 
 func clientText(c *audit.Client) string {

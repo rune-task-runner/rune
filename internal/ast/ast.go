@@ -584,6 +584,7 @@ const (
 	AttrAgentSummary     = "agent-summary"   // a failed call from an agent gets a failure summary (spec 057)
 	AttrReuse            = "reuse"           // the task may be skipped on a trusted receipt (spec 061)
 	AttrProblems         = "problems"        // an agent's result lists the problems the task's output reports (spec 063)
+	AttrService          = "service"         // the task runs until stopped; over MCP it is four tools (spec 064)
 )
 
 // The variables Rune gives the body of a task that applies a plan (spec 051).
@@ -612,7 +613,7 @@ var KnownAttributes = []string{
 	AttrCache, AttrNetwork, AttrNoExitMessage, AttrContext,
 	AttrParamDoc, AttrReturns, AttrReadonly, AttrAgentAllow,
 	AttrPlan, AttrApplies, AttrAgentOutput, AttrAgentSummary,
-	AttrReuse, AttrProblems,
+	AttrReuse, AttrProblems, AttrService,
 }
 
 // Attribute is a `[name(args)]` annotation on a task. Most attributes carry a
@@ -626,7 +627,7 @@ type Attribute struct {
 	Inputs     []Expr     // cache(inputs=[...])
 	Outputs    []Expr     // cache(outputs=[...])
 	HasOutputs bool
-	Allow      []*AllowPredicate // named string arguments of agent-allow(...) and plan(...), in source order
+	Allow      []*AllowPredicate // named string arguments of agent-allow(...), plan(...) and service(...), in source order
 	Sp         token.Span
 }
 

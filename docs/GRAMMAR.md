@@ -71,12 +71,14 @@ AttrItem    = "private"
             | "agent-summary"                             (* a failure summary for agents *)
             | "reuse"                                     (* a trusted receipt may stand in for the run *)
             | "problems" "(" StringLit { "," ProblemsArg } ")"  (* parse the output for agents *)
+            | "service" "(" ServiceArg { "," ServiceArg } ")"   (* a process agents start and stop *)
             | "applies" "(" StringLit ")"                (* applies the named task's stored plan *)
             | "cache" "(" "inputs" "=" List [ "," "outputs" "=" List ] ")" ;
 AllowPred   = Name "=" StringLit ;               (* a parameter and the one value an agent may run with *)
 PlanArg     = Name "=" StringLit ;               (* file, summary, tool, expires: each at most once *)
 OutputArg   = Name "=" StringLit ;               (* head, tail: each at most once, tail required, 1 to 10000 lines *)
 ProblemsArg = Name "=" StringLit ;               (* format, report: each at most once; the first string is the adapter *)
+ServiceArg  = Name "=" StringLit ;               (* ready, timeout: each at most once, ready required *)
 
 (* ---- Expression sublanguage (Pratt-parsed; total, non-Turing-complete) ---- *)
 Expr        = Conditional | Concat ;
@@ -196,6 +198,27 @@ test:
 used on an `agent` task, and a task has at most one (`RUNE2022`). `[reuse(...)]` with an
 argument is a syntax error. See
 [Reuse evidence in CI](how-to/receipts.md#reuse-evidence-in-ci).
+
+## Service attribute
+
+`[service(ready="URL")]` and `[service(ready="URL", timeout="DURATION")]` make a task a
+service, which agents start, check, read and stop over MCP with four tools. `ready` is the
+`http` URL whose answer from 200 to 399 means the service is ready; its host is `localhost`,
+an address in `127.0.0.0/8` or `[::1]`. `timeout` is how long a start waits for it, a Go
+duration from `1s` to `10m`, `60s` when absent. Both are named; a positional value is an
+error.
+
+```rune
+[service(ready="http://localhost:3000/health", timeout="30s")]
+dev:
+    go run ./server.go
+```
+
+A task has at most one `[service]`. The attribute cannot be combined with `[cache]`,
+`[reuse]`, `[plan]`, `[applies]`, `[context]`, `[agent-output]`, `[agent-summary]` or
+`[problems]`, and a service task cannot have an `agent` body or `&&` and `||` hooks, be a
+dependency or a hook of another task, or depend on another service task (`RUNE2024`). On the
+command line it changes nothing. See [Service tasks](mcp.md#service-tasks).
 
 ## MCP output limit setting
 

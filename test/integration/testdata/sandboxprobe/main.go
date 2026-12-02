@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"slices"
@@ -131,6 +132,8 @@ func run(command string, args []string) error {
 		return finish(nil)
 	case "agent":
 		return agent(arg(args, 0))
+	case "serve":
+		return serve(arg(args, 0))
 	}
 	return fmt.Errorf("unknown command %q", command)
 }
@@ -246,6 +249,23 @@ func selfServe() error {
 	}
 	_ = conn.Close()
 	return finish(<-accepted)
+}
+
+// serve answers every HTTP request on addr with 200, and prints the path of
+// each: the body of a service task.
+func serve(addr string) error {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Println("serving", addr)
+	srv := &http.Server{
+		ReadHeaderTimeout: dialTimeout,
+		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			fmt.Println("request", r.URL.Path)
+		}),
+	}
+	return srv.Serve(l)
 }
 
 // daemon starts a process in a session of its own that keeps writing the

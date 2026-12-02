@@ -220,6 +220,10 @@ type CallAudit struct {
 	approval  *AuditApproval
 	grants    []string
 	plan      *AuditPlan
+	// answeredOK marks a call that ran no task and succeeded: the status,
+	// logs and stop of a service. startFailed marks the start of a service
+	// that ran and did not become ready (spec 064).
+	answeredOK, startFailedOK bool
 }
 
 type (
@@ -358,6 +362,46 @@ func (c *CallAudit) ran(exit int, grants []string) {
 	c.grants = grants
 }
 
+// answered records a call that ran no task and answered: the status, logs
+// or stop of a service.
+func (c *CallAudit) answered() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.answeredOK = true
+}
+
+// startFailed records the start of a service that ran and did not become
+// ready, with the exit status of its body when it had one.
+func (c *CallAudit) startFailed(exit *int, text string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startFailedOK = true
+	c.exit = exit
+	c.errText = c.errorText(text)
+}
+
+// startNotLaunched records a start that was admitted and ended before its
+// service launched. A refusal keeps the kind the engine recorded for it;
+// anything else, such as a dependency that failed, is a failed call, as it
+// is for a task's call.
+func (c *CallAudit) startNotLaunched(text string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.kind == "" {
+		c.startFailedOK = true
+	}
+	c.errText = c.errorText(text)
+}
+
 // decided records the decision about a call that needed approval.
 func (c *CallAudit) decided(asked bool, decision string, tasks []string) {
 	if c == nil {
@@ -390,6 +434,12 @@ func (c *CallAudit) end(ctx context.Context, start time.Time, callErr error) Aud
 		e.Error = c.errorText(callErr.Error())
 	}
 	switch {
+	case c.startFailedOK:
+		e.ErrorKind = ""
+		e.Outcome = AuditFailed
+	case c.answeredOK:
+		e.ErrorKind = ""
+		e.Outcome = AuditCompleted
 	case c.exit != nil:
 		e.ErrorKind = ""
 		e.Outcome = AuditCompleted
@@ -494,6 +544,8 @@ func (s *Server) auditCall(ctx context.Context, method string, req mcp.Request, 
 	}
 	if t, known := snap.tasks[name]; known {
 		call.Task = t.Name
+	} else if st, known := snap.services[name]; known {
+		call.Task = st.task.Name
 	} else {
 		rec.unknown = true
 	}

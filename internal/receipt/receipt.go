@@ -25,6 +25,16 @@ const (
 	StatusRefused     = "refused"
 	StatusCached      = "cached"
 	StatusIncomplete  = "incomplete"
+	// StatusService is a service an agent started (spec 064): whether it
+	// became ready and how it ended, never that the task passes.
+	StatusService = "service"
+)
+
+// How a service run ended.
+const (
+	ServiceFailed  = "failed"
+	ServiceExited  = "exited"
+	ServiceStopped = "stopped"
 )
 
 // The paths a run can start from.
@@ -56,6 +66,7 @@ type Receipt struct {
 	Related           *Related        `json:"related,omitempty"`
 	Status            string          `json:"status"`
 	ExitCode          *int            `json:"exitCode,omitempty"`
+	Service           *Service        `json:"service,omitempty"`
 	StartedAt         time.Time       `json:"startedAt"`
 	FinishedAt        time.Time       `json:"finishedAt"`
 	DurationMs        int64           `json:"durationMs"`
@@ -69,6 +80,14 @@ type Receipt struct {
 	Outputs           *Outputs        `json:"outputs,omitempty"`
 	Channel           string          `json:"channel"`
 	Claims            *Claims         `json:"claims,omitempty"`
+}
+
+// Service is how a service run went: when it became ready, absent when it
+// never did, how it ended and why.
+type Service struct {
+	ReadyAt *time.Time `json:"readyAt,omitempty"`
+	End     string     `json:"end"`
+	Reason  string     `json:"reason,omitempty"`
 }
 
 // Arg is one parameter of the task and the values it was bound to.

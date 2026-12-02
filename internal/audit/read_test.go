@@ -271,3 +271,49 @@ func TestReadTenThousandActions(t *testing.T) {
 		t.Errorf("took %s, want under 2s", took)
 	}
 }
+
+// Spec 064: a service record reads back as an action of its own, with every
+// field it was written with.
+func TestReadServiceRecord(t *testing.T) {
+	l := openLog(t, Options{})
+	ms, code := int64(2412), 143
+	mustAppend(t, l, testDay, Record{
+		Type: TypeService, ID: "s1", Time: testDay, Session: "9c2e", Task: "dev",
+		ServiceEvent: ServiceEvent{Event: "ready", Instance: "3f2a", Call: "b81e", ReadyMs: &ms},
+	})
+	mustAppend(t, l, testDay, Record{
+		Type: TypeService, ID: "s2", Time: testDay.Add(time.Minute), Session: "9c2e", Task: "dev", ExitCode: &code,
+		ServiceEvent: ServiceEvent{Event: "stopped", Instance: "3f2a", Call: "b81e", Reason: "requested"},
+	})
+	actions, damage, err := Read(l.Dir(), testDay, testDay)
+	if err != nil || len(damage) != 0 || len(actions) != 2 {
+		t.Fatalf("actions %+v, damage %v, err %v", actions, damage, err)
+	}
+	ready, stopped := actions[0], actions[1]
+	if ready.Type != TypeService || ready.Event != "ready" || ready.Instance != "3f2a" || ready.Call != "b81e" || *ready.ReadyMs != 2412 || ready.Task != "dev" || ready.Session != "9c2e" {
+		t.Errorf("ready = %+v", ready)
+	}
+	if stopped.Event != "stopped" || stopped.Reason != "requested" || *stopped.ExitCode != 143 || stopped.ReadyMs != nil || stopped.Outcome != "" {
+		t.Errorf("stopped = %+v", stopped)
+	}
+	// The filters pass a service record where it has the field, as any
+	// action; an outcome filter never matches it.
+	if !(Filter{Tasks: []string{"dev"}}).Match(ready) || (Filter{Outcomes: []string{OutcomeCompleted}}).Match(ready) {
+		t.Error("filters on a service record")
+	}
+}
+
+func TestEncodeServiceRecord(t *testing.T) {
+	ms := int64(5)
+	line, err := Record{
+		Type: TypeService, ID: "s1", Time: testDay, Task: "dev",
+		ServiceEvent: ServiceEvent{Event: "ready", Instance: "3f2a", Call: "b81e", ReadyMs: &ms},
+	}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"v":1,"type":"service","id":"s1","time":"` + testDay.Format(time.RFC3339Nano) + `","task":"dev","event":"ready","instance":"3f2a","call":"b81e","readyMs":5}` + "\n"
+	if string(line) != want {
+		t.Errorf("line = %s\nwant   %s", line, want)
+	}
+}

@@ -21,6 +21,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == SandboxWorkerArg {
 		os.Exit(SandboxWorker(context.Background()))
 	}
+	// A run of this binary as the HTTP server a service test starts.
+	if len(os.Args) >= 2 && os.Args[1] == serviceTestServerArg {
+		os.Exit(runServiceTestServer(os.Args[2:]))
+	}
 	state, err := os.MkdirTemp("", "rune-cli-state")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

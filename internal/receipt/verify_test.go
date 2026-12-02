@@ -99,6 +99,9 @@ func TestEvaluateReasons(t *testing.T) {
 			r.Runefiles = append(r.Runefiles, RunefileEntry{Path: "../x.rune", Covered: false})
 		}),
 		ReasonUncoveredInputs: change(func(r *Receipt) { r.UncoveredInputs = []string{"vendor/a"} }),
+		ReasonService: change(func(r *Receipt) {
+			r.Status, r.Service = StatusService, &Service{ReadyAt: &t0, End: ServiceStopped, Reason: "requested"}
+		}),
 	}
 	for want, r := range cases {
 		v, _ := evaluate(t, local(signed(t, key, r)))

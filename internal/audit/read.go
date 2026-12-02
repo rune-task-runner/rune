@@ -47,6 +47,8 @@ type Action struct {
 
 	Remote     string `json:"remote,omitempty"`
 	Suppressed int    `json:"suppressed,omitempty"`
+
+	ServiceEvent
 }
 
 // Damage counts the records of one file that could not be read.
@@ -219,6 +221,7 @@ func actionOf(rec Record) Action {
 		Project:       rec.Project,
 		Remote:        rec.Remote,
 		Suppressed:    rec.Suppressed,
+		ServiceEvent:  rec.ServiceEvent,
 	}
 	if rec.Client != nil {
 		// The name is the client's own claim, and the object says so.
