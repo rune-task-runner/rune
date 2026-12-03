@@ -939,3 +939,30 @@ func TestAuditorSandboxState(t *testing.T) {
 		})
 	}
 }
+
+// Spec 064: a service event is a record of its own, with no output,
+// argument or URL.
+func TestAuditorServiceEvent(t *testing.T) {
+	a, stderr := testAuditor(t)
+	a.ServiceEvent(mcpserver.AuditServiceEvent{
+		Time: auditStart, Event: mcpserver.ServiceEventReady, Instance: "3f2a", Task: "dev", Call: "b81e", Session: "9c2e", ReadyMs: 2412,
+	})
+	a.ServiceEvent(mcpserver.AuditServiceEvent{
+		Time: auditStart.Add(time.Minute), Event: mcpserver.ServiceEventStopped, Instance: "3f2a", Task: "dev", Call: "b81e",
+		Session: "9c2e", Reason: mcpserver.StopRequested, ExitCode: new(143),
+	})
+	if stderr.Len() != 0 {
+		t.Fatalf("warnings: %s", stderr.String())
+	}
+	got := auditActions(t, a.log.Dir())
+	if len(got) != 2 {
+		t.Fatalf("%d records", len(got))
+	}
+	ready, stopped := got[0], got[1]
+	if ready.Type != audit.TypeService || ready.Event != "ready" || ready.ReadyMs == nil || *ready.ReadyMs != 2412 || ready.Call != "b81e" || ready.Session != "9c2e" || len(ready.ID) != 16 {
+		t.Errorf("ready = %+v", ready)
+	}
+	if stopped.ReadyMs != nil || stopped.Reason != "requested" || stopped.ExitCode == nil || *stopped.ExitCode != 143 {
+		t.Errorf("stopped = %+v", stopped)
+	}
+}

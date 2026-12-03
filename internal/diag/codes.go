@@ -58,6 +58,11 @@ const (
 	// other than pytest or a report path that is not a relative path inside
 	// the task's directory, or a second attribute on the task (spec 063).
 	CodeInvalidProblems = "RUNE2023"
+	// Invalid [service]: a missing or wrong ready URL, a timeout out of
+	// range, an unknown or repeated argument, an attribute or body it cannot
+	// be combined with, hooks on a service, a service run as a dependency or
+	// hook, or a tool name another task's tool already has (spec 064).
+	CodeInvalidService = "RUNE2024"
 
 	// Project diagnostics (RUNE3xxx) — always error severity.
 	CodeUnresolvedImport   = "RUNE3001"

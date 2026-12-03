@@ -262,6 +262,7 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 	warnNonDestructive(opts.Stderr, opts.themeStderr(), granted, adapter.tasks)
 	warnNeverExposed(opts.Stderr, opts.themeStderr(), "--allow", allow, adapter.tasks)
 	warnNeverExposed(opts.Stderr, opts.themeStderr(), "--deny", deny, adapter.tasks)
+	warnServiceOrphans(opts.Stderr, opts.themeStderr(), orphanDir(adapter.root))
 	rl := &reloader{
 		sandbox:   confine,
 		opts:      opts,
@@ -289,6 +290,7 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 	instructions := adapter.gatherContext(ctx, opts.Stderr)
 	serverOpts := serveMCPOptions(opts.Version, runCommand(opts.File, runefile), granted, allow, deny, adapter.limit(), instructions, !opts.MCPNoReload)
 	serverOpts.Audit = &auditor{log: auditLog, warn: auditWarn, sandbox: confine.auditRecord}
+	serverOpts.ServiceLease = opts.MCPServiceLease
 	srv := mcpserver.New(adapter, serverOpts)
 	// The counts are reported only when a filter was given, so the startup
 	// line of an unfiltered server does not change (spec 041 FR-016).

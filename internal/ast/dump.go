@@ -104,7 +104,7 @@ func dumpAttr(b *strings.Builder, a *Attribute) {
 		b.WriteString(")\n")
 	case AttrEnv, AttrParamDoc:
 		fmt.Fprintf(b, "    Attr %s(%s, %s)\n", a.Kind, strconv.Quote(a.Str), strconv.Quote(a.Str2))
-	case AttrAgentAllow, AttrPlan, AttrAgentOutput:
+	case AttrAgentAllow, AttrPlan, AttrAgentOutput, AttrService:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatAllow(a.Allow))
 	case AttrProblems:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatProblems(a))

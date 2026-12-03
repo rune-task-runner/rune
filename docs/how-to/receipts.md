@@ -45,8 +45,9 @@ receipts: created signing key /home/you/.local/state/rune/receipts/key.pem (SHA2
   call it is the call's ID in the [audit log](../mcp.md#the-audit-log).
 - The status: `passed`, `failed` (with the exit code Rune exited with), `interrupted`,
   `refused` (the body did not run: a declined `[confirm]`, an agent policy, a sandbox that
-  could not start), `cached` (a cache hit; the body did not run) or `incomplete` (Rune could
-  not observe the run in full).
+  could not start), `cached` (a cache hit; the body did not run), `incomplete` (Rune could
+  not observe the run in full) or `service` (a [service task](../mcp.md#service-tasks) an
+  agent started).
 - A snapshot of the working tree right before the body and right after it: every file git
   does not ignore, tracked or not, identified as git identifies a tree. Also HEAD's commit and
   whether the tree differed from it.
@@ -102,6 +103,7 @@ When no receipt is accepted, the line gives the reason:
 | `refused` | the body did not run: it was refused |
 | `cached` | a cache hit, not a run |
 | `incomplete` | the run was not fully observed |
+| `service` | a service run, not evidence that the task passes |
 | `no-snapshot` | the run was not in a git repository |
 | `changed-during-run` | files changed during the run |
 | `different-snapshot` | the run was on other files than the revision |
@@ -354,6 +356,14 @@ receipt: the texts of `rune verify` above, plus:
 | other arguments | `it ran with other arguments` |
 | overridden | `a variable was overridden on the command line` |
 | outputs differ | `the declared outputs are not the ones it made` |
+
+A [service task](../mcp.md#service-tasks) that an agent started writes one receipt when its
+service ends, not when the start returns. Its status is `service`, whatever the end, with the
+body's exit code when it had one, and a `service` object: `readyAt` when it became ready,
+`end` (`failed`, `exited` or `stopped`) and `reason` (the cause of a failed start, `exited`,
+or the reason of the stop). A running service is not a passing task, so `rune verify`
+reports it as `service`, and it is never reused. A server that is killed writes none for the
+services it had. The dependencies of a start write their receipts as in any run.
 
 The receipt of a reused run says `cached` and names the receipt it reused. It is never evidence
 that the task passed: `rune verify` reports it as `cached`, and it is never reused itself.

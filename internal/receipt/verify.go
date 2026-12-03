@@ -21,6 +21,7 @@ const (
 	ReasonRefused           = "refused"
 	ReasonCached            = "cached"
 	ReasonIncomplete        = "incomplete"
+	ReasonService           = "service"
 	ReasonNoSnapshot        = "no-snapshot"
 	ReasonChangedDuringRun  = "changed-during-run"
 	ReasonDifferentSnap     = "different-snapshot"
@@ -175,7 +176,7 @@ func acceptance(r Receipt, tree string) string {
 	}
 	switch r.Status {
 	case StatusPassed:
-	case StatusFailed, StatusInterrupted, StatusRefused, StatusCached, StatusIncomplete:
+	case StatusFailed, StatusInterrupted, StatusRefused, StatusCached, StatusIncomplete, StatusService:
 		return r.Status // each status is its own reason
 	default:
 		return ReasonUnsupported

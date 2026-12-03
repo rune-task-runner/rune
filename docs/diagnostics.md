@@ -74,6 +74,7 @@ filtering and CI.
 | `RUNE2021` | Invalid `[agent-output]` or `[agent-summary]`: an unknown or repeated argument, no `tail`, a number of lines that is not a whole number from 1 to 10000, or a second attribute of either kind on the task |
 | `RUNE2022` | Invalid `[reuse]`: the task also uses `[confirm]`, `[plan]`, `[applies]` or `[network]`, is an `agent` task, or has a second `[reuse]` |
 | `RUNE2023` | Invalid `[problems]`: an adapter other than `go`, `tsc`, `eslint`, `pytest` or `tofu`, an argument other than `format` or `report` or one given twice, a format the adapter does not read, a `report` on an adapter other than `pytest`, a `report` path that is not a relative path with forward slashes inside the task's directory, or a second `[problems]` on the task |
+| `RUNE2024` | Invalid `[service]`: no `ready`, a `ready` that is not an `http` URL to `localhost`, an address in `127.0.0.0/8` or `[::1]`, or that has user information, a fragment or a port outside 1 to 65535, a `timeout` that is not a duration from `1s` to `10m`, an unknown or repeated argument, a second `[service]`, `[service]` with `[cache]`, `[reuse]`, `[plan]`, `[applies]`, `[context]`, `[agent-output]`, `[agent-summary]` or `[problems]`, an `agent` body, a `&&` or `||` hook on the service task, a task that runs a service task as a dependency or hook, a service task that depends on another, or a tool name of the service that another tool has |
 
 ### Project (RUNE3xxx) — errors
 

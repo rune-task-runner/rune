@@ -1,0 +1,8 @@
+# A development server an agent can start, check, read and stop over MCP.
+# On the command line `rune dev` runs it in the foreground, as any task.
+
+# Start the example server for development.
+[service(ready="http://localhost:3000/health", timeout="30s")]
+[network]
+dev delay="1s":
+    go run ./server.go -addr 127.0.0.1:3000 -delay {{quote(delay)}}

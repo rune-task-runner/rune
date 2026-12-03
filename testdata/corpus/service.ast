@@ -1,0 +1,16 @@
+File
+  Task dev
+    doc: "The service attribute (spec 064): the task runs until it is stopped; over MCP it is four tools."
+    Attr service(ready="http://localhost:3000/health")
+    Attr network
+    Param port defaulted = "3000"
+    Deps: build
+    Body
+      @"npm run dev -- --port {{port}}"
+  Task api
+    Attr service(ready="http://[::1]:8080/", timeout="90s")
+    Body
+      @"./api serve"
+  Task build
+    Body
+      @"npm run build"

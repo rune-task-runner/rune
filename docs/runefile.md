@@ -371,6 +371,7 @@ Attributes sit on their own line(s) above a task in `[...]`:
 [agent-output(tail="50")]       # an agent's result keeps the last 50 lines of each stream
 [agent-summary]                 # a failed call from an agent gets a failure summary
 [problems("go")]                # an agent's result lists the problems the output reports
+[service(ready="http://localhost:3000/health")]  # agents start, check, read and stop it as a service
 [reuse]                         # with --reuse-key, a trusted receipt may stand in for the run
 [plan(file="tfplan", summary="tfplan.txt")]  # the task makes a plan, which Rune stores
 [applies("plan")]               # runs only with the approved plan of the named task, once
@@ -447,6 +448,27 @@ test:
 [problems("eslint", format="json")]
 lint:
     npx eslint --format json .
+```
+
+`[service(ready="URL")]` makes a task a service: a process that keeps running after the
+call that started it, such as a development server. Over MCP the task is four tools,
+`T__start`, `T__status`, `T__logs` and `T__stop`, instead of one. The start returns once a
+`GET` of `ready` answers with a status from 200 to 399, within `timeout` (a duration from
+`1s` to `10m`, `60s` when absent). `ready` is an `http` URL to `localhost`, an address in
+`127.0.0.0/8` or `[::1]`: Rune checks only the service's own address. On the command line
+the attribute changes nothing: `rune dev` runs the body in the foreground until it ends.
+A service runs until it is stopped, so it cannot be a dependency or a hook of another task,
+depend on another service task, have `&&` or `||` hooks or an `agent` body, or be combined
+with `[cache]`, `[reuse]`, `[plan]`, `[applies]`, `[context]`, `[agent-output]`,
+`[agent-summary]` or `[problems]`; each is a static error (`RUNE2024`), as is a tool name of
+the service that another tool already has. See [Service tasks](mcp.md#service-tasks).
+
+```rune
+# Start the example server for development.
+[service(ready="http://localhost:3000/health", timeout="30s")]
+[network]
+dev:
+    go run ./server.go -addr 127.0.0.1:3000
 ```
 
 `[plan(file="...", summary="...")]` marks a task that makes a plan, and `[applies("<task>")]`

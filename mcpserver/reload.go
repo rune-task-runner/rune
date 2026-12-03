@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -12,9 +14,11 @@ import (
 // Replace. It is never changed after it is stored.
 type snapshot struct {
 	engine Engine
-	// tasks holds the exposed tasks by tool name. A call to a name not here
-	// is a call to an unknown tool.
-	tasks map[string]TaskInfo
+	// tasks holds the exposed tasks by tool name, and services the tools of
+	// the exposed service tasks (spec 064). A call to a name in neither is
+	// a call to an unknown tool.
+	tasks    map[string]TaskInfo
+	services map[string]serviceTool
 	// exposed counts the tasks registered as tools, exposable the tasks the
 	// engine offered.
 	exposed, exposable int
@@ -32,9 +36,11 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 	next := &snapshot{
 		engine:      engine,
 		tasks:       map[string]TaskInfo{},
+		services:    map[string]serviceTool{},
 		outputLimit: clampLimit(outputLimit),
 	}
 	tools := map[string]*mcp.Tool{}
+	var services []TaskInfo
 	for _, t := range engine.Tasks() {
 		next.exposable++
 		// A hidden task is never registered, so the SDK answers a call to it
@@ -42,15 +48,34 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 		if !s.exposes(t.Name) {
 			continue
 		}
+		next.exposed++
+		if t.Service != nil {
+			services = append(services, t)
+			continue
+		}
 		tool := toolFor(t)
 		tools[tool.Name] = tool
 		next.tasks[tool.Name] = t
-		next.exposed++
+	}
+	// A service task is its four tools. A task's tool keeps its name: a
+	// Runefile the analyzer accepted has no such clash.
+	for _, t := range services {
+		for name, tool := range serviceToolsFor(t) {
+			if _, taken := tools[name]; taken {
+				continue
+			}
+			tools[name] = tool
+			next.services[name] = serviceTool{task: t, kind: strings.TrimPrefix(name, toolName(t.Name)+"__")}
+		}
 	}
 
 	s.swapMu.Lock()
 	defer s.swapMu.Unlock()
 	s.state.Store(next)
+	// After the store: a start admitted from now on sees the new tools.
+	s.services.remove(func(task string) bool {
+		return slices.ContainsFunc(services, func(t TaskInfo) bool { return t.Name == task })
+	})
 
 	var change Change
 	var removed []string
@@ -83,6 +108,10 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 			change.Added++
 		}
 		s.registered[name] = advertised
+		if _, ok := next.services[name]; ok {
+			s.mcp.AddTool(tool, s.serviceHandler(name))
+			continue
+		}
 		s.mcp.AddTool(tool, s.handler(name))
 	}
 	return change
@@ -116,6 +145,13 @@ func (s *Server) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 
 func (s *Server) serve(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		// Every request renews the lease of its session's services, when it
+		// arrives and when it is answered, and holds it while it runs: a call
+		// that takes longer than the lease leaves the session active.
+		if ss, ok := req.GetSession().(*mcp.ServerSession); ok {
+			s.services.requestStarted(ss)
+			defer s.services.requestEnded(ss)
+		}
 		switch method {
 		case "tools/list":
 			s.swapMu.RLock()

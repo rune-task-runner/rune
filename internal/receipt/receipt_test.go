@@ -177,3 +177,31 @@ func TestParseStatement(t *testing.T) {
 		}
 	}
 }
+
+// Spec 064 R20: a service receipt says when the service was ready and how it
+// ended, after the exit code, and reads back.
+func TestServiceReceipt(t *testing.T) {
+	r := minimalReceipt()
+	readyAt := time.Date(2026, 12, 2, 10, 4, 13, 412e6, time.UTC)
+	r.Status, r.ExitCode = StatusService, new(143)
+	r.Service = &Service{ReadyAt: &readyAt, End: ServiceStopped, Reason: "requested"}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"status":"service","exitCode":143,"service":{"readyAt":"2026-12-02T10:04:13.412Z","end":"stopped","reason":"requested"},`) {
+		t.Errorf("receipt = %s", data)
+	}
+	st, err := Statement(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseStatement(st)
+	if err != nil || got.Service == nil || *got.Service.ReadyAt != readyAt || got.Service.End != ServiceStopped || got.Service.Reason != "requested" {
+		t.Fatalf("round trip = %+v, %v", got.Service, err)
+	}
+	failed, _ := json.Marshal(Service{End: ServiceFailed, Reason: "deadline"})
+	if string(failed) != `{"end":"failed","reason":"deadline"}` {
+		t.Errorf("a service that was never ready = %s", failed)
+	}
+}

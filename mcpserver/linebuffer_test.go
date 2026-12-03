@@ -390,3 +390,143 @@ func TestNewLineBufferBounds(t *testing.T) {
 		t.Errorf("limit %d, head %d, tail %d", b.limit, b.head, b.tail)
 	}
 }
+
+// Spec 064 R17: Last returns the last lines held, within the limit, and
+// never the part of a line whose start is gone unless that is all there is.
+func TestLineBufferLast(t *testing.T) {
+	const limit = 1024
+	write := func(b *LineBuffer, parts ...string) {
+		for _, p := range parts {
+			_, _ = b.Write([]byte(p))
+		}
+	}
+	cases := []struct {
+		name      string
+		lines     int
+		parts     []string
+		want      string
+		kept      int64
+		cut       bool
+		allLines  int64
+		allBytes  int64
+		wantEmpty bool
+	}{
+		{name: "empty", lines: 5, wantEmpty: true},
+		{name: "final line feed", lines: 2, parts: []string{"a\nb\nc\n"}, want: "b\nc\n", kept: 2, allLines: 3, allBytes: 6},
+		{name: "no final line feed", lines: 2, parts: []string{"a\nb\nc"}, want: "b\nc", kept: 2, allLines: 3, allBytes: 5},
+		{name: "more lines asked than held", lines: 100, parts: []string{"a\n", "b\n"}, want: "a\nb\n", kept: 2, allLines: 2, allBytes: 4},
+		{name: "below one is one", lines: 0, parts: []string{"a\nb\n"}, want: "b\n", kept: 1, allLines: 2, allBytes: 4},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := NewLineBuffer(limit, 0, 1)
+			write(b, c.parts...)
+			got, rep := b.Last(c.lines, limit)
+			if got != c.want || rep.KeptLines != c.kept || rep.KeptBytes != int64(len(c.want)) || rep.Cut != c.cut || rep.Lines != c.allLines || rep.Bytes != c.allBytes {
+				t.Errorf("Last(%d) = %q, %+v", c.lines, got, rep)
+			}
+		})
+	}
+
+	t.Run("past the buffer only whole lines", func(t *testing.T) {
+		b := NewLineBuffer(limit, 0, 1)
+		for i := range 500 {
+			_, _ = fmt.Fprintf(b, "line %03d\n", i)
+		}
+		got, rep := b.Last(1000, limit)
+		if !strings.HasPrefix(got, "line ") || !strings.HasSuffix(got, "line 499\n") || rep.Cut {
+			t.Fatalf("Last = %q, %+v", trunc(got), rep)
+		}
+		if rep.Lines != 500 || rep.KeptLines != int64(strings.Count(got, "\n")) || rep.KeptLines >= 500 || len(got) > limit {
+			t.Errorf("report = %+v for %d bytes", rep, len(got))
+		}
+	})
+
+	t.Run("one line longer than the buffer", func(t *testing.T) {
+		b := NewLineBuffer(limit, 0, 1)
+		write(b, strings.Repeat("x", 10*limit), "END")
+		got, rep := b.Last(5, limit)
+		if !strings.HasSuffix(got, "xEND") || len(got) != limit || !rep.Cut || rep.KeptLines != 1 || rep.Lines != 1 {
+			t.Errorf("Last = %d bytes ending %q, %+v", len(got), got[max(0, len(got)-8):], rep)
+		}
+	})
+
+	t.Run("one long line with a final line feed", func(t *testing.T) {
+		b := NewLineBuffer(limit, 0, 1)
+		write(b, strings.Repeat("y", 3*limit)+"\n")
+		got, rep := b.Last(5, limit)
+		if !strings.HasSuffix(got, "y\n") || !rep.Cut || rep.KeptLines != 1 {
+			t.Errorf("Last = %d bytes, %+v", len(got), rep)
+		}
+	})
+
+	t.Run("the result limit cuts at a line", func(t *testing.T) {
+		b := NewLineBuffer(64<<10, 0, 1)
+		for i := range 1000 {
+			_, _ = fmt.Fprintf(b, "request %04d served\n", i)
+		}
+		got, rep := b.Last(1000, MinOutputLimit)
+		if len(got) > MinOutputLimit || !strings.HasPrefix(got, "request ") || !strings.HasSuffix(got, "request 0999 served\n") || rep.Cut {
+			t.Errorf("Last = %d bytes starting %q, %+v", len(got), got[:min(len(got), 20)], rep)
+		}
+	})
+
+	t.Run("the result limit at a line start", func(t *testing.T) {
+		b := NewLineBuffer(64<<10, 0, 1)
+		line := strings.Repeat("z", 1023) + "\n"
+		write(b, line, line, line)
+		got, rep := b.Last(3, MinOutputLimit)
+		if got != line || rep.Cut || rep.KeptLines != 1 {
+			t.Errorf("Last = %d bytes, %+v", len(got), rep)
+		}
+	})
+
+	t.Run("a cut never starts inside a character", func(t *testing.T) {
+		b := NewLineBuffer(limit, 0, 1)
+		write(b, strings.Repeat("é", 3*limit))
+		got, rep := b.Last(1, limit)
+		if !utf8.ValidString(got) || !rep.Cut {
+			t.Errorf("Last = %d bytes valid %v, %+v", len(got), utf8.ValidString(got), rep)
+		}
+	})
+
+	t.Run("with a head part held", func(t *testing.T) {
+		b := NewLineBuffer(0, 2, 2)
+		write(b, "a\nb\nc\n")
+		if got, _ := b.Last(5, 0); got != "a\nb\nc\n" {
+			t.Errorf("Last = %q", got)
+		}
+	})
+}
+
+// Spec 064 FR-026: a service's buffer stays within 256 KiB however much is
+// written, and Last can be read while writers write.
+func TestLineBufferLastBoundAndConcurrency(t *testing.T) {
+	const limit = 256 << 10
+	b := NewLineBuffer(limit, 0, 1)
+	chunk := []byte(strings.Repeat("0123456789abcdef", 1023) + "\n")
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for written := 0; written < 25<<20; written += len(chunk) {
+				_, _ = b.Write(chunk)
+			}
+		})
+	}
+	wg.Go(func() {
+		for range 200 {
+			if got, _ := b.Last(1000, DefaultOutputLimit); len(got) > DefaultOutputLimit {
+				t.Errorf("Last returned %d bytes", len(got))
+				return
+			}
+		}
+	})
+	wg.Wait()
+	if held := b.held(); held > limit {
+		t.Errorf("holds %d bytes after 100 MB", held)
+	}
+	perWriter := (25<<20 + len(chunk) - 1) / len(chunk)
+	if _, rep := b.Last(10, DefaultOutputLimit); rep.Bytes != int64(4*perWriter*len(chunk)) || rep.KeptLines != int64(DefaultOutputLimit/len(chunk)) {
+		t.Errorf("report = %+v", rep)
+	}
+}

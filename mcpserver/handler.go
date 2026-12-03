@@ -55,54 +55,18 @@ func (s *Server) handler(tool string) mcp.ToolHandler {
 			return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("unknown tool %q", tool)}
 		}
 		taskName := t.Name
-		names := make([]string, len(t.Params))
-		for i, p := range t.Params {
-			names[i] = p.Name
-		}
-		needs := s.ungranted(t)
-		var asking ApprovalEngine
-		switch {
-		case t.AppliesPlan != "":
-			// A task that applies a plan always goes to the engine with an
-			// approval pending, granted or not. Whether the person can be
-			// asked is decided when the engine asks, so that a call its own
-			// checks refuse is refused for that reason first (spec 051).
-			engine, ok := snap.engine.(ApprovalEngine)
-			if !ok {
-				return auditFail(ctx, AuditKindPolicy, s.planNobody(taskName)), nil
-			}
-			asking = engine
-			needs = planNames(taskName, needs)
-		case len(needs) > 0:
-			engine, ok := snap.engine.(ApprovalEngine)
-			switch {
-			case !s.opts.AskApproval || !ok:
-				return auditFail(ctx, AuditKindPolicy, s.refusal(t)), nil
-			case !formSupport(req.Session):
-				AuditFromContext(ctx).decided(false, AuditDecisionCannotAsk, needs)
-				return auditFail(ctx, AuditKindPolicy, s.refusal(t)+s.cannotAsk(taskName, reasonNoForm)), nil
-			}
-			asking = engine
-		}
-		decoded, err := decodeArgs(req.Params.Arguments)
-		if err != nil {
-			return auditFail(ctx, AuditKindValidation, "invalid arguments: "+err.Error()), nil
-		}
-		if msg := unknownArgs(taskName, decoded, names); msg != "" {
-			return auditFail(ctx, AuditKindValidation, msg), nil
-		}
-		args, lists, err := stringArgs(decoded, t.Params)
-		if err != nil {
-			return auditFail(ctx, AuditKindValidation, "invalid arguments: "+err.Error()), nil
+		g, refused := s.gate(ctx, req, snap, t)
+		if refused != nil {
+			return refused, nil
 		}
 		var res Result
 		var runErr error
-		if asking != nil {
-			res, runErr = asking.CallApproved(ctx, taskName, args, lists, needs, s.approver(req.Session, snap, t, needs))
+		if g.asking != nil {
+			res, runErr = g.asking.CallApproved(ctx, taskName, g.args, g.lists, g.needs, s.approver(req.Session, snap, t, g.needs))
 		} else if le, ok := snap.engine.(ListEngine); ok {
-			res, runErr = le.CallLists(ctx, taskName, args, lists)
+			res, runErr = le.CallLists(ctx, taskName, g.args, g.lists)
 		} else {
-			res, runErr = snap.engine.Call(ctx, taskName, args)
+			res, runErr = snap.engine.Call(ctx, taskName, g.args)
 		}
 		if runErr != nil {
 			// The engine or the approver recorded why, where it knew.
@@ -118,6 +82,70 @@ func (s *Server) handler(tool string) mcp.ToolHandler {
 			IsError:           res.ExitCode != 0,
 		}, nil
 	}
+}
+
+// gated is a call the server's checks let through: its arguments, and the
+// approval the engine must ask for, if any.
+type gated struct {
+	args  map[string]string
+	lists map[string][]string
+	// asking is the engine that asks the person about the tasks in needs;
+	// nil when no approval is needed.
+	asking ApprovalEngine
+	needs  []string
+}
+
+// gate applies the server's checks to a call of t: authorization, including
+// for the destructive tasks t says a run can reach (spec 034), unknown
+// argument names (spec 032), and the values against the advertised schema
+// (spec 023 FR-005). A refusal is an error result with text only, recorded.
+//
+// A call that can run a destructive task the operator has not granted is
+// refused before its arguments are read, unless the person at the client can
+// be asked about it. Then the arguments are checked first, so nobody is asked
+// about a call that could not run (spec 049).
+func (s *Server) gate(ctx context.Context, req *mcp.CallToolRequest, snap *snapshot, t TaskInfo) (gated, *mcp.CallToolResult) {
+	taskName := t.Name
+	names := make([]string, len(t.Params))
+	for i, p := range t.Params {
+		names[i] = p.Name
+	}
+	var g gated
+	g.needs = s.ungranted(t)
+	switch {
+	case t.AppliesPlan != "":
+		// A task that applies a plan always goes to the engine with an
+		// approval pending, granted or not. Whether the person can be
+		// asked is decided when the engine asks, so that a call its own
+		// checks refuse is refused for that reason first (spec 051).
+		engine, ok := snap.engine.(ApprovalEngine)
+		if !ok {
+			return gated{}, auditFail(ctx, AuditKindPolicy, s.planNobody(taskName))
+		}
+		g.asking = engine
+		g.needs = planNames(taskName, g.needs)
+	case len(g.needs) > 0:
+		engine, ok := snap.engine.(ApprovalEngine)
+		switch {
+		case !s.opts.AskApproval || !ok:
+			return gated{}, auditFail(ctx, AuditKindPolicy, s.refusal(t))
+		case !formSupport(req.Session):
+			AuditFromContext(ctx).decided(false, AuditDecisionCannotAsk, g.needs)
+			return gated{}, auditFail(ctx, AuditKindPolicy, s.refusal(t)+s.cannotAsk(taskName, reasonNoForm))
+		}
+		g.asking = engine
+	}
+	decoded, err := decodeArgs(req.Params.Arguments)
+	if err != nil {
+		return gated{}, auditFail(ctx, AuditKindValidation, "invalid arguments: "+err.Error())
+	}
+	if msg := unknownArgs(taskName, decoded, names); msg != "" {
+		return gated{}, auditFail(ctx, AuditKindValidation, msg)
+	}
+	if g.args, g.lists, err = stringArgs(decoded, t.Params); err != nil {
+		return gated{}, auditFail(ctx, AuditKindValidation, "invalid arguments: "+err.Error())
+	}
+	return g, nil
 }
 
 // decodeArgs parses a call's raw JSON arguments. Numbers are decoded with

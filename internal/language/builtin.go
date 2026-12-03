@@ -111,6 +111,7 @@ var builtinAttributes = []Builtin{
 	{Name: "agent-summary", Kind: BuiltinAttribute, Signature: "[agent-summary]", Documentation: "A failed call from an agent gets a short summary after the exit line: the task and step that failed, the reason, and the last lines of output. The command line is unchanged."},
 	{Name: "reuse", Kind: BuiltinAttribute, Signature: "[reuse]", Documentation: "Let rune skip the task when --reuse-key is given and a receipt signed by one of those keys shows it passed, recently, on exactly these files and arguments with this Rune. Its result must depend on nothing else. Needs set receipts."},
 	{Name: "problems", Kind: BuiltinAttribute, Signature: "[problems(\"go\")]", Documentation: "An agent's result lists the problems this task's output reports: file, line, column, severity, code, test and package, when the tool printed them. Adapters: go, tsc, eslint, pytest, tofu. The command line is unchanged."},
+	{Name: "service", Kind: BuiltinAttribute, Signature: "[service(ready=\"http://localhost:3000/health\", timeout=\"60s\")]", Documentation: "The task runs until it is stopped. Over MCP it is four tools, TASK__start, TASK__status, TASK__logs and TASK__stop; start returns once the ready URL answers, and the service belongs to the session that started it. The command line is unchanged."},
 }
 
 // builtinExecutors are the recognized task executors (mirrors runtime.Select).

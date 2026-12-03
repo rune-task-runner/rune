@@ -23,6 +23,9 @@ const (
 	TypeAgentRun    = "agent-run"
 	TypeRequest     = "request"
 	TypeAuthFailure = "auth-failure"
+	// TypeService is one event of a service an agent started (spec 064):
+	// it became ready, failed to, exited, or was stopped.
+	TypeService = "service"
 )
 
 // The phases of a record that has two: a call and an agent run.
@@ -146,6 +149,18 @@ type Record struct {
 
 	Remote     string `json:"remote,omitempty"`
 	Suppressed int    `json:"suppressed,omitempty"`
+
+	ServiceEvent
+}
+
+// ServiceEvent is what a service record adds: the event, the instance, the
+// call that started it, why it ended, and how long it took to be ready.
+type ServiceEvent struct {
+	Event    string `json:"event,omitempty"`
+	Instance string `json:"instance,omitempty"`
+	Call     string `json:"call,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	ReadyMs  *int64 `json:"readyMs,omitempty"`
 }
 
 // NewID returns a new id for an action: 16 hex digits.

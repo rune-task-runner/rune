@@ -284,6 +284,29 @@ func (a *auditor) AuthFailed(_ context.Context, failure mcpserver.AuditAuthFailu
 	})
 }
 
+// ServiceEvent records one event of a service (spec 064). It names the
+// instance and the call that started it, and holds no output, argument or
+// URL.
+func (a *auditor) ServiceEvent(ev mcpserver.AuditServiceEvent) {
+	rec := audit.Record{
+		Type:     audit.TypeService,
+		ID:       audit.NewID(),
+		Time:     ev.Time.UTC(),
+		Session:  ev.Session,
+		Task:     ev.Task,
+		ExitCode: ev.ExitCode,
+		ServiceEvent: audit.ServiceEvent{
+			Event: ev.Event, Instance: ev.Instance, Call: ev.Call, Reason: ev.Reason,
+		},
+	}
+	if ev.Event == mcpserver.ServiceEventReady {
+		rec.ReadyMs = &ev.ReadyMs
+	}
+	a.append(ev.Time, rec)
+}
+
+var _ mcpserver.ServiceAuditor = (*auditor)(nil)
+
 // append writes a record nobody waits for. A failure is the operator's to
 // see: the request it belongs to is served either way.
 func (a *auditor) append(start time.Time, rec audit.Record) {

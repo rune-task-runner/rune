@@ -80,6 +80,9 @@ type sandboxJob struct {
 	// worker's, as a nil slice does in the server.
 	Env   jobEnv `json:"env"`
 	Quiet bool   `json:"quiet"`
+	// Service makes the job the body of a service (spec 064): the worker
+	// checks its readiness and takes commands until it ends.
+	Service *serviceJob `json:"service,omitempty"`
 }
 
 // jobEnv is an environment on its way to the worker. Its entries travel as
@@ -240,11 +243,17 @@ func readWorkerResult(r io.Reader) (result sandboxResult, started bool, err erro
 // is a result.
 func runSandboxWorker(ctx context.Context, jobIn io.Reader, resultOut io.Writer, stdin io.Reader, stdout, stderr io.Writer) error {
 	var job sandboxJob
-	if err := json.NewDecoder(jobIn).Decode(&job); err != nil {
+	dec := json.NewDecoder(jobIn)
+	if err := dec.Decode(&job); err != nil {
 		return fmt.Errorf("the job could not be read: %w", err)
 	}
 	if _, err := io.WriteString(resultOut, workerStarted); err != nil {
 		return err
+	}
+	if job.Service != nil && job.Kind != jobAgent {
+		// What the decoder read past the job is the start of the commands.
+		control := io.MultiReader(dec.Buffered(), jobIn)
+		return runServiceJob(ctx, defaultChecks, job, control, resultOut, func() { stopBody(job.Service.Namespace) }, stdin, stdout, stderr)
 	}
 	var err error
 	switch job.Kind {
@@ -392,22 +401,7 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 		return &sandboxStartError{task: task.Name, detail: err.Error()}
 	}
 	defer cleanup()
-	hiddenDirs, hiddenFiles := sb.state.hidden()
-	spec := sandbox.Spec{
-		Workspace:   sb.workspace,
-		Protected:   sb.protected,
-		HiddenDirs:  hiddenDirs,
-		HiddenFiles: hiddenFiles,
-		Empty:       sb.state.emptyFile(),
-		Tmp:         tmp,
-		Cache:       cache,
-		Network:     task.Attr(ast.AttrNetwork) != nil,
-		VarRunDir:   sandbox.VarRunDir(),
-		Exe:         sb.state.exe,
-	}
-	if spec.Network {
-		spec.ResolvConf = resolvConf(sb.state.evalSymlinks)
-	}
+	spec := sb.spec(task, tmp, cache)
 	result, started, err := sb.state.launch(e.ctx, spec, job, e.opts.Stdin, stdout, stderr)
 	switch {
 	case e.ctx.Err() != nil && !started:
@@ -424,6 +418,27 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 		return &sandboxWorkerError{task: task.Name, detail: exitText(err)}
 	}
 	return errorOf(result, e.ctx)
+}
+
+// spec is the sandbox of one body of task, with its private directories.
+func (sb *bodySandbox) spec(task *ast.Task, tmp, cache string) sandbox.Spec {
+	hiddenDirs, hiddenFiles := sb.state.hidden()
+	spec := sandbox.Spec{
+		Workspace:   sb.workspace,
+		Protected:   sb.protected,
+		HiddenDirs:  hiddenDirs,
+		HiddenFiles: hiddenFiles,
+		Empty:       sb.state.emptyFile(),
+		Tmp:         tmp,
+		Cache:       cache,
+		Network:     task.Attr(ast.AttrNetwork) != nil,
+		VarRunDir:   sandbox.VarRunDir(),
+		Exe:         sb.state.exe,
+	}
+	if spec.Network {
+		spec.ResolvConf = resolvConf(sb.state.evalSymlinks)
+	}
+	return spec
 }
 
 // exitText words how a worker's command ended.

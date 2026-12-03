@@ -82,6 +82,10 @@ type mcpAdapter struct {
 	// Runefile has `set receipts` (spec 060). Nil records nothing.
 	receipts *receiptSigner
 
+	// serviceGrace is how long a stopped service has to end before it is
+	// killed; zero means defaultServiceGrace. Tests shrink it.
+	serviceGrace time.Duration
+
 	// contextTimeout bounds the [context] hook run; zero means the fixed
 	// defaultContextTimeout. A field (not a global) so tests shrink it per
 	// adapter without racing each other.
@@ -111,6 +115,9 @@ func (a *mcpAdapter) Tasks() []mcpserver.TaskInfo {
 			// Static Runefile text, but capped like every agent-facing string
 			// so an absurd [returns] cannot bloat the tool list (FR-011).
 			Returns: capAgentText(t.Returns()),
+		}
+		if spec := t.Service(); spec != nil {
+			info.Service = &mcpserver.ServiceInfo{Ready: spec.Ready, Timeout: spec.Timeout}
 		}
 		for _, p := range t.Params {
 			pi := mcpserver.ParamInfo{
@@ -399,12 +406,6 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 	// else sits between those writers and the buffers.
 	outBuf := newStreamBuffer(limit, t)
 	errBuf := newStreamBuffer(limit, t)
-	scope := eval.NewScope(a.assigns, a.overrides)
-	// One host-OS truth per adapter: availability (above), dependency
-	// skipping (eng.goos below), and the os()/os_family() builtins must
-	// never disagree, so the scope reads the same injected value.
-	scope.GOOS = a.goos
-	scope.Arch = runtime.GOARCH
 
 	// The same masking choke point as the CLI path: the buffers only ever hold
 	// masked text, so the tool result an agent receives is safe by
@@ -414,11 +415,6 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 		a.maskSet,
 	)
 
-	// Deliberately no `file` here: executeAgent gates its [context] gathering
-	// and callback endpoint on e.file != nil, so leaving it unset is what
-	// keeps gatherContext → Call → executeAgent from recursing when an agent
-	// task is reached through this path. If you ever thread file through,
-	// add an explicit recursion guard first (spec 021, review finding).
 	// || failure-hook stdout is captured separately (spec 022): masked at the
 	// writer like the main buffers, serialized because [parallel] failures can
 	// fire hooks concurrently, and capped twice — the buffer stops storing a
@@ -427,108 +423,10 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 	fixBuf := &cappedBuffer{max: contextMaxBytes + 64}
 	fixSink, flushFix := maskWriter(fixBuf, a.maskSet)
 
-	eng := &engine{
-		tasks:       a.tasks,
-		scope:       scope,
-		settings:    a.settings,
-		workDir:     a.workDir,
-		root:        a.root,
-		env:         invocationEnv(agentRunEnv(a.baseEnv), rec.ID()),
-		opts:        mopts,
-		plan:        planRun,
-		now:         a.now,
-		ctx:         ctx,
-		goos:        a.goos,
-		failHookOut: &syncWriter{w: fixSink},
-		grants:      a.grants,
-		// Every call through the adapter starts from an agent, the [context]
-		// hook included: it runs because an agent connected.
-		agent: true,
-		mask:  a.maskText,
-
-		planIdent:       a.planIdent,
-		surface:         surfaceMCP,
-		operatorErr:     a.stderr,
-		clock:           a.clock,
-		gitInfo:         a.gitInfo,
-		planMaxArtifact: a.planMaxArtifact,
-		planMaxSummary:  a.planMaxSummary,
-
-		invocation: rec.ID(),
-		audit:      rec,
-		receipts:   a.callRecorder(rec),
-		problems:   newProblemRuns(a.root, a.maskSet, a.reachTasks(t)),
-	}
-
-	params, err := bindNamedParams(t, args, lists, scope)
+	eng := a.callEngine(ctx, t, mopts, &syncWriter{w: fixSink})
+	params, err := a.authorize(ctx, eng, t, args, lists, pending, nil)
 	if err != nil {
-		rec.SetErrorKind(mcpserver.AuditKindValidation)
 		return mcpserver.Result{}, err
-	}
-	rec.SetEffective(a.effectiveArgs(t, params))
-
-	// A grant or an approval answers whether a destructive task may run, not
-	// which values an agent may run it with, so the policy comes first.
-	if d := eng.preflightPolicy(t, params); d != nil {
-		rec.SetErrorKind(mcpserver.AuditKindPolicy)
-		return mcpserver.Result{}, errors.New(d.text(a.maskText))
-	}
-
-	// Where the server enforces a sandbox, the call runs confined or not at
-	// all (spec 053). The check comes before a person is asked, so nobody
-	// approves a call that would then be refused.
-	if a.sandbox.enforcing() {
-		confined, err := a.sandboxPreflight(ctx, eng, t)
-		if err != nil {
-			rec.SetErrorKind(mcpserver.AuditKindSandbox)
-			return mcpserver.Result{}, errors.New(a.sandbox.refusal(t.Name, err))
-		}
-		eng.sandbox = confined
-		// After the load's own variables and before a task's [env], which
-		// the engine adds when it runs the body.
-		eng.env = append(slices.Clip(eng.env), sandboxTmpEnv, "XDG_CACHE_HOME="+a.sandbox.cacheDir())
-	}
-
-	// A task that applies a plan runs only with a stored plan that passed
-	// every check, and only once a person approved that plan in this call
-	// (spec 051). The checks come before the question, so nobody is asked
-	// about a plan that could not be applied.
-	var ticket *planTicket
-	if t.AppliesPlan() != "" {
-		if pending == nil {
-			rec.SetErrorKind(mcpserver.AuditKindPolicy)
-			return mcpserver.Result{}, errors.New(applyNobodyText(t.Name))
-		}
-		if ticket, err = eng.findPlan(t, params); err != nil {
-			rec.SetErrorKind(mcpserver.AuditKindPolicy)
-			return mcpserver.Result{}, err
-		}
-	}
-
-	if pending != nil {
-		// Binding ran no command, so nothing has happened yet. The person
-		// is shown the values bound above, which are the ones the run uses.
-		req := a.approvalRequest(t, params, pending.tasks)
-		ask := func() error { return pending.ask(ctx, req) }
-		if ticket != nil {
-			req.Plan = ticket.approval(a.maskText)
-			ask = func() error {
-				return eng.askApproval(ticket, func() (string, error) { return "", pending.ask(ctx, req) })
-			}
-		}
-		if err := ask(); err != nil {
-			return mcpserver.Result{}, err
-		}
-		if ticket != nil {
-			if err := eng.claimPlan(ticket, params); err != nil {
-				rec.SetErrorKind(mcpserver.AuditKindPolicy)
-				return mcpserver.Result{}, err
-			}
-		}
-		eng.approved = make(map[string]bool, len(pending.tasks))
-		for _, task := range pending.tasks {
-			eng.approved[task] = true
-		}
 	}
 
 	runErr := scheduler.Run(eng, []scheduler.Invocation{{Task: t, Params: params}})
@@ -561,6 +459,148 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 		res.Failure = failureFacts(cancelled, t, runErr, a.root, a.maskText)
 	}
 	return res, nil
+}
+
+// callEngine builds the engine of one call of t from an agent, writing to
+// the streams of mopts. failHookOut takes the stdout of || failure hooks;
+// nil leaves it in mopts.Stdout.
+func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options, failHookOut io.Writer) *engine {
+	rec := mcpserver.AuditFromContext(ctx)
+	scope := eval.NewScope(a.assigns, a.overrides)
+	// One host-OS truth per adapter: availability, dependency skipping
+	// (eng.goos below), and the os()/os_family() builtins must never
+	// disagree, so the scope reads the same injected value.
+	scope.GOOS = a.goos
+	scope.Arch = runtime.GOARCH
+
+	// Deliberately no `file` here: executeAgent gates its [context] gathering
+	// and callback endpoint on e.file != nil, so leaving it unset is what
+	// keeps gatherContext → Call → executeAgent from recursing when an agent
+	// task is reached through this path. If you ever thread file through,
+	// add an explicit recursion guard first (spec 021, review finding).
+	return &engine{
+		tasks:       a.tasks,
+		scope:       scope,
+		settings:    a.settings,
+		workDir:     a.workDir,
+		root:        a.root,
+		env:         invocationEnv(agentRunEnv(a.baseEnv), rec.ID()),
+		opts:        mopts,
+		plan:        planRun,
+		now:         a.now,
+		ctx:         ctx,
+		goos:        a.goos,
+		failHookOut: failHookOut,
+		grants:      a.grants,
+		// Every call through the adapter starts from an agent, the [context]
+		// hook included: it runs because an agent connected.
+		agent: true,
+		mask:  a.maskText,
+
+		planIdent:       a.planIdent,
+		surface:         surfaceMCP,
+		operatorErr:     a.stderr,
+		clock:           a.clock,
+		gitInfo:         a.gitInfo,
+		planMaxArtifact: a.planMaxArtifact,
+		planMaxSummary:  a.planMaxSummary,
+
+		invocation: rec.ID(),
+		audit:      rec,
+		receipts:   a.callRecorder(rec),
+		problems:   newProblemRuns(a.root, a.maskSet, a.reachTasks(t)),
+	}
+}
+
+// authorize binds a call's arguments and applies every check that comes
+// before it runs: the [agent-allow] policy of the task and of everything the
+// call can reach (spec 050), admit when it is given (spec 064), the sandbox
+// (spec 053), a plan to apply (spec 051), and the approval pending. It
+// returns the bound arguments, or the refusal; nothing has run either way.
+func (a *mcpAdapter) authorize(ctx context.Context, eng *engine, t *ast.Task, args map[string]string, lists map[string][]string, pending *pendingApproval, admit func([]mcpserver.AuditArg) error) (eval.Args, error) {
+	// The audit record of this call, or nil on a server that keeps none.
+	// Each refusal below says which kind it is (spec 052).
+	rec := mcpserver.AuditFromContext(ctx)
+	params, err := bindNamedParams(t, args, lists, eng.scope)
+	if err != nil {
+		rec.SetErrorKind(mcpserver.AuditKindValidation)
+		return eval.Args{}, err
+	}
+	effective := a.effectiveArgs(t, params)
+	rec.SetEffective(effective)
+
+	// A grant or an approval answers whether a destructive task may run, not
+	// which values an agent may run it with, so the policy comes first.
+	if d := eng.preflightPolicy(t, params); d != nil {
+		rec.SetErrorKind(mcpserver.AuditKindPolicy)
+		return eval.Args{}, errors.New(d.text(a.maskText))
+	}
+
+	// The registry of services decides whether this start runs, once the
+	// arguments that make its identity are known and before anything runs.
+	if admit != nil {
+		if err := admit(effective); err != nil {
+			return eval.Args{}, err
+		}
+	}
+
+	// Where the server enforces a sandbox, the call runs confined or not at
+	// all (spec 053). The check comes before a person is asked, so nobody
+	// approves a call that would then be refused.
+	if a.sandbox.enforcing() {
+		confined, err := a.sandboxPreflight(ctx, eng, t)
+		if err != nil {
+			rec.SetErrorKind(mcpserver.AuditKindSandbox)
+			return eval.Args{}, errors.New(a.sandbox.refusal(t.Name, err))
+		}
+		eng.sandbox = confined
+		// After the load's own variables and before a task's [env], which
+		// the engine adds when it runs the body.
+		eng.env = append(slices.Clip(eng.env), sandboxTmpEnv, "XDG_CACHE_HOME="+a.sandbox.cacheDir())
+	}
+
+	// A task that applies a plan runs only with a stored plan that passed
+	// every check, and only once a person approved that plan in this call
+	// (spec 051). The checks come before the question, so nobody is asked
+	// about a plan that could not be applied.
+	var ticket *planTicket
+	if t.AppliesPlan() != "" {
+		if pending == nil {
+			rec.SetErrorKind(mcpserver.AuditKindPolicy)
+			return eval.Args{}, errors.New(applyNobodyText(t.Name))
+		}
+		if ticket, err = eng.findPlan(t, params); err != nil {
+			rec.SetErrorKind(mcpserver.AuditKindPolicy)
+			return eval.Args{}, err
+		}
+	}
+
+	if pending != nil {
+		// Binding ran no command, so nothing has happened yet. The person
+		// is shown the values bound above, which are the ones the run uses.
+		req := a.approvalRequest(t, params, pending.tasks)
+		ask := func() error { return pending.ask(ctx, req) }
+		if ticket != nil {
+			req.Plan = ticket.approval(a.maskText)
+			ask = func() error {
+				return eng.askApproval(ticket, func() (string, error) { return "", pending.ask(ctx, req) })
+			}
+		}
+		if err := ask(); err != nil {
+			return eval.Args{}, err
+		}
+		if ticket != nil {
+			if err := eng.claimPlan(ticket, params); err != nil {
+				rec.SetErrorKind(mcpserver.AuditKindPolicy)
+				return eval.Args{}, err
+			}
+		}
+		eng.approved = make(map[string]bool, len(pending.tasks))
+		for _, task := range pending.tasks {
+			eng.approved[task] = true
+		}
+	}
+	return params, nil
 }
 
 // invocationEnv adds the id of the agent's call to the environment of its

@@ -16,6 +16,14 @@ type StreamReport struct {
 	KeptBytes int64 `json:"keptBytes"`
 }
 
+// LogReport is the report of a service's log stream (spec 064): a stream
+// report, and whether the result holds only the end of a line whose start
+// is no longer held.
+type LogReport struct {
+	StreamReport
+	Cut bool `json:"cut"`
+}
+
 // omissionReserve is the longest omission line with the line feed that can
 // precede it: the counts are int64, so 19 digits each. Reserving it whole
 // keeps the sizes of the kept parts independent of the counts.
@@ -192,6 +200,45 @@ func (b *LineBuffer) Kept() (string, StreamReport) {
 	}
 	out = append(out, omissionLine(rep.Lines-rep.KeptLines, rep.Bytes-rep.KeptBytes)...)
 	out = append(out, tail...)
+	return string(out), rep
+}
+
+// Last returns the last lines lines the buffer holds, at most limit bytes,
+// for the logs of a service (spec 064). A line whose start is no longer held
+// is left out, unless nothing else is left: then the result is the held end
+// of that line and the report says it was cut. lines below 1 is 1, and the
+// limit is adjusted as Options.OutputLimit is.
+func (b *LineBuffer) Last(lines, limit int) (string, LogReport) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	rep := LogReport{StreamReport: StreamReport{Lines: b.feeds, Bytes: b.total}}
+	if b.total > 0 && b.last != '\n' {
+		rep.Lines++
+	}
+	ring := append(b.ring[b.start:len(b.ring):len(b.ring)], b.ring[:b.start]...)
+	rest := ring
+	dropped := b.total > int64(len(b.first)+len(ring))
+	if !dropped {
+		rest = append(b.first[:len(b.first):len(b.first)], ring...)
+	}
+	from := tailStart(rest, max(lines, 1))
+	midLine := from == 0 && dropped
+	if limit = clampLimit(limit); len(rest)-from > limit {
+		from = len(rest) - limit
+		midLine = rest[from-1] != '\n'
+	}
+	out := rest[from:]
+	if midLine {
+		if i := bytes.IndexByte(out, '\n'); i >= 0 && i < len(out)-1 {
+			out = out[i+1:]
+		} else {
+			rep.Cut = true
+			for skip := 0; skip < utf8.UTFMax-1 && len(out) > 0 && !utf8.RuneStart(out[0]); skip++ {
+				out = out[1:]
+			}
+		}
+	}
+	rep.KeptLines, rep.KeptBytes = lineCount(out), int64(len(out))
 	return string(out), rep
 }
 

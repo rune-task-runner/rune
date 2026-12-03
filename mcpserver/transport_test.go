@@ -816,3 +816,42 @@ func TestAuthFailureWithoutAuditor(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 }
+
+// Spec 064 R15: when the context of a stdio server ends, its services stop
+// for server-shutdown, never for the end of the session the shutdown closes.
+func TestServeSessionShutdownReason(t *testing.T) {
+	for range 20 {
+		eng := newSvcEngine()
+		srv := New(eng, Options{})
+		ct, st := mcp.NewInMemoryTransports()
+		ctx, cancel := context.WithCancel(context.Background())
+		served := make(chan error, 1)
+		go func() { served <- srv.serveSession(ctx, st) }()
+		client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v1"}, nil)
+		cs, err := client.Connect(context.Background(), ct, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "dev__start"})
+		if err != nil || res.IsError {
+			t.Fatalf("start = %v, %v", textOf(res), err)
+		}
+		cancel()
+		select {
+		case err := <-served:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("serveSession = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("serveSession did not return")
+		}
+		_ = cs.Close()
+		procs := eng.procs()
+		if len(procs) != 1 {
+			t.Fatalf("%d services launched, want 1", len(procs))
+		}
+		if got := procs[0].stopReasons(); !slices.Equal(got, []string{StopServerShutdown}) {
+			t.Fatalf("stop reasons = %v, want [%s]", got, StopServerShutdown)
+		}
+	}
+}

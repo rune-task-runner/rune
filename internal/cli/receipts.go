@@ -379,6 +379,19 @@ func (e *engine) takeBefore(r *receiptRun) {
 // that cannot be made or written is a warning: the run's own result stands
 // (FR-024).
 func (e *engine) finishReceipt(r *receiptRun, runErr error) {
+	e.writeRunReceipt(e.ctx, r, runErr, nil)
+}
+
+// finishServiceReceipt writes the receipt of a service run once every
+// process of it has ended (spec 064 R20). The call that started it is
+// over by then, so its context does not bound the snapshot after it.
+func (e *engine) finishServiceReceipt(r *receiptRun, runErr error, end serviceEnd) {
+	e.writeRunReceipt(context.WithoutCancel(e.ctx), r, runErr, &end)
+}
+
+// writeRunReceipt writes the receipt of a run; service, when set, is how
+// the service the run started ended.
+func (e *engine) writeRunReceipt(ctx context.Context, r *receiptRun, runErr error, service *serviceEnd) {
 	if r == nil {
 		return
 	}
@@ -417,18 +430,21 @@ func (e *engine) finishReceipt(r *receiptRun, runErr error) {
 		after := r.before
 		if r.started && r.snapErr == nil {
 			var err error
-			if after, _, _, err = s.snapshot(e.ctx); err != nil {
+			if after, _, _, err = s.snapshot(ctx); err != nil {
 				observed = false
 			}
 		}
 		rc.Source = &receipt.Source{Commit: r.commit, Dirty: r.before != r.head, Before: r.before, After: after}
-		if uncovered, err := e.uncoveredInputs(r.inputs, mask); err != nil || r.inputsErr {
+		if uncovered, err := e.uncoveredInputs(ctx, r.inputs, mask); err != nil || r.inputsErr {
 			observed = false
 		} else {
 			rc.UncoveredInputs = uncovered
 		}
 	}
-	rc.Status, rc.ExitCode = receiptStatus(e.ctx, runErr, r.cached, r.started, e.ExitCode, observed)
+	rc.Status, rc.ExitCode = receiptStatus(ctx, runErr, r.cached, r.started, e.ExitCode, observed)
+	if service != nil {
+		rc.Status, rc.ExitCode, rc.Service = receipt.StatusService, service.exit, &service.Service
+	}
 	if rc.Status == receipt.StatusPassed {
 		outputs, err := e.receiptOutputs(r, mask)
 		if err != nil {
@@ -436,7 +452,7 @@ func (e *engine) finishReceipt(r *receiptRun, runErr error) {
 		}
 		rc.Outputs = outputs
 	}
-	if err := writeReceipt(e.ctx, s, rc); err != nil {
+	if err := writeReceipt(ctx, s, rc); err != nil {
 		e.Warnf("receipt for %s not written: %v", r.task.Name, err)
 		return
 	}
@@ -486,7 +502,7 @@ func writeReceipt(ctx context.Context, s *receiptSigner, rc receipt.Receipt) err
 
 // uncoveredInputs are the declared inputs git ignores: no snapshot holds
 // them, so the receipt cannot be evidence for a revision (FR-013).
-func (e *engine) uncoveredInputs(inputs []string, mask func(string) string) ([]string, error) {
+func (e *engine) uncoveredInputs(ctx context.Context, inputs []string, mask func(string) string) ([]string, error) {
 	s := e.receipts.signer
 	if len(inputs) == 0 {
 		return nil, nil
@@ -495,7 +511,7 @@ func (e *engine) uncoveredInputs(inputs []string, mask func(string) string) ([]s
 	for i, in := range inputs {
 		paths[i] = s.prefix + in
 	}
-	ignored, err := s.repo.CheckIgnore(context.WithoutCancel(e.ctx), paths)
+	ignored, err := s.repo.CheckIgnore(context.WithoutCancel(ctx), paths)
 	if err != nil {
 		return nil, err
 	}

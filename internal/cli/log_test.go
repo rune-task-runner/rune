@@ -893,3 +893,84 @@ func TestLogUnsandboxedLine(t *testing.T) {
 		})
 	}
 }
+
+// Spec 064: the events of a service print under the call that started it;
+// one whose call is not listed prints on its own line, with the call's id.
+func TestLogServiceEvents(t *testing.T) {
+	f := newLogFixture(t, plainRunefile)
+	at := time.Date(2026, 11, 18, 8, 4, 11, 0, time.UTC)
+	f.add(t, logCall{
+		id: "b81e04f7a2c9d310", at: at, task: "dev", outcome: "completed", exit: new(0), ms: 2400, client: "claude-code",
+		change: func(start, _ *audit.Record) { start.Tool = "dev__start" },
+	})
+	ms, code := int64(2400), 143
+	f.addRecord(t, audit.Record{
+		Type: audit.TypeService, ID: "e1", Time: at.Add(2400 * time.Millisecond), Task: "dev",
+		ServiceEvent: audit.ServiceEvent{Event: "ready", Instance: "3f2a9c1e07b5a448", Call: "b81e04f7a2c9d310", ReadyMs: &ms},
+	})
+	f.addRecord(t, audit.Record{
+		Type: audit.TypeService, ID: "e2", Time: time.Date(2026, 11, 18, 8, 12, 40, 0, time.UTC), Task: "dev", ExitCode: &code,
+		ServiceEvent: audit.ServiceEvent{Event: "stopped", Instance: "3f2a9c1e07b5a448", Call: "b81e04f7a2c9d310", Reason: "requested"},
+	})
+	f.addRecord(t, audit.Record{
+		Type: audit.TypeService, ID: "e3", Time: time.Date(2026, 11, 18, 8, 20, 0, 0, time.UTC), Task: "api",
+		ServiceEvent: audit.ServiceEvent{Event: "stopped", Instance: "77aa", Call: "0123456789abcdef", Reason: "lease-expired"},
+	})
+	out, _, err := f.run(LogFlags{TZ: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"08:04:11  completed  dev__start",
+		"\n          service dev 3f2a9c1e07b5a448 ready after 2.4s\n",
+		"\n          service dev 3f2a9c1e07b5a448 stopped at 08:12:40: requested\n",
+		"08:20:00  service    api 77aa stopped at 08:20:00: lease-expired",
+		"call 0123456789abcdef\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "3f2a9c1e07b5a448") != 2 {
+		t.Errorf("a nested event was also listed on its own:\n%s", out)
+	}
+	if got := listedIDs(t, f, LogFlags{TZ: "UTC"}); got != "b8,e1,e2,e3" {
+		t.Errorf("JSON ids = %s", got)
+	}
+}
+
+func TestServiceText(t *testing.T) {
+	at := time.Date(2026, 11, 18, 8, 0, 0, 0, time.UTC)
+	ev := func(event, reason string, exit *int) audit.Action {
+		return audit.Action{Start: at, Task: "dev", ExitCode: exit, ServiceEvent: audit.ServiceEvent{Event: event, Instance: "i", Reason: reason}}
+	}
+	for _, tc := range []struct {
+		a    audit.Action
+		want string
+	}{
+		{ev("ready", "", nil), "dev i ready"},
+		{ev("failed", "deadline", nil), "dev i failed: deadline"},
+		{ev("exited", "exited", new(3)), "dev i exited with status 3 at 08:00:00"},
+		{ev("exited", "exited", nil), "dev i exited at 08:00:00"},
+		{ev("stopped", "reload", nil), "dev i stopped at 08:00:00: reload"},
+	} {
+		if got := serviceText(tc.a, time.UTC); got != tc.want {
+			t.Errorf("serviceText = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestCallName(t *testing.T) {
+	for _, tc := range []struct{ task, tool, want string }{
+		{"build", "build", "build"},
+		{"web::dev", "web__dev", "web::dev"},
+		{"dev", "dev__start", "dev__start"},
+		{"web::dev", "web__dev__logs", "web__dev__logs"},
+		{"", "nope", "nope"},
+		{"build", "", "build"},
+	} {
+		if got := callName(audit.Action{Task: tc.task, Tool: tc.tool}); got != tc.want {
+			t.Errorf("callName(%q, %q) = %q, want %q", tc.task, tc.tool, got, tc.want)
+		}
+	}
+}

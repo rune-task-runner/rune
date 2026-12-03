@@ -32,6 +32,7 @@ func Analyze(f *ast.File) diag.List {
 	a.checkAgentOutput()
 	a.checkProblems()
 	a.checkReuse()
+	a.checkService()
 	a.checkContext()
 	a.checkReadonly()
 	a.checkExpressions()

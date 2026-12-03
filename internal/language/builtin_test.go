@@ -86,6 +86,14 @@ func TestRegistryHasProblemsAttribute(t *testing.T) {
 	}
 }
 
+// Spec 064: completion and hover read the registry.
+func TestRegistryHasServiceAttribute(t *testing.T) {
+	b, ok := Lookup(BuiltinAttribute, "service")
+	if !ok || !strings.HasPrefix(b.Signature, `[service(ready="http://localhost:3000/health"`) || !strings.Contains(b.Documentation, "TASK__start") {
+		t.Errorf("Lookup(service) = %+v, %v", b, ok)
+	}
+}
+
 // Spec 060: completion, hover and the setting check read the registry.
 func TestRegistryHasReceiptsSetting(t *testing.T) {
 	b, ok := Lookup(BuiltinSetting, "receipts")

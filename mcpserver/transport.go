@@ -12,8 +12,33 @@ import (
 
 // ServeStdio runs the MCP server over stdio (always available, auth inherited
 // from the local process/session).
+//
+// It returns once every service the session started has stopped: with the
+// reason session-ended when the input closed, server-shutdown when ctx ended
+// (spec 064 R15).
 func (s *Server) ServeStdio(ctx context.Context) error {
-	return s.mcp.Run(ctx, &mcp.StdioTransport{})
+	return s.serveSession(ctx, &mcp.StdioTransport{})
+}
+
+// serveSession runs the one session of t. The end of ctx stops the services
+// before the session is closed: closing it first would stop them for the
+// end of the session, racing the shutdown.
+func (s *Server) serveSession(ctx context.Context, t mcp.Transport) error {
+	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRun()
+	stopAfter := context.AfterFunc(ctx, func() {
+		s.services.shutdown(StopServerShutdown)
+		cancelRun()
+	})
+	err := s.mcp.Run(runCtx, t)
+	stopAfter()
+	if ctx.Err() != nil {
+		// Waits for a shutdown the end of ctx started and has not finished.
+		s.services.shutdown(StopServerShutdown)
+		return ctx.Err()
+	}
+	s.services.shutdown(StopSessionEnded)
+	return err
 }
 
 // HTTPConfig configures the opt-in Streamable HTTP transport.
@@ -71,7 +96,10 @@ func (s *Server) ServeHTTP(ctx context.Context, cfg HTTPConfig) error {
 		case <-done:
 		}
 	}()
-	return srv.Serve(ln)
+	err = srv.Serve(ln)
+	// Every service stops before the server returns (spec 064 R15).
+	s.services.shutdown(StopServerShutdown)
+	return err
 }
 
 // StartHTTP binds and serves the HTTP transport in a background goroutine,
@@ -93,7 +121,11 @@ func (s *Server) StartHTTP(cfg HTTPConfig) (addr string, stop func(), err error)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp }, nil)
 	srv := &http.Server{Handler: s.tokenMiddleware(cfg.Token, handler)}
 	go func() { _ = srv.Serve(ln) }()
-	return ln.Addr().String(), func() { _ = srv.Close() }, nil
+	return ln.Addr().String(), func() {
+		// The services of the agent's sessions end before the endpoint.
+		s.services.shutdown(StopServerShutdown)
+		_ = srv.Close()
+	}, nil
 }
 
 // tokenMiddleware rejects any request lacking a valid bearer token.

@@ -389,6 +389,11 @@ type engine struct {
 	// task with [problems] (spec 063). Nil on the CLI path: a person's run
 	// is never parsed.
 	problems *problemRuns
+
+	// service, when set, is the service this run starts (spec 064): its
+	// body launches a worker and returns once the service is ready. Nil on
+	// the command line, where a service runs in the foreground.
+	service *serviceLaunch
 }
 
 // resolveRoots turns CLI task invocations into scheduler roots. Bare `rune`
@@ -524,6 +529,13 @@ func variadicIndex(t *ast.Task) int {
 func (e *engine) Execute(task *ast.Task, params eval.Args) error {
 	run := e.beginReceipt(task, params, receipt.RoleTask, "")
 	err := e.executeTask(task, params, run)
+	if l := e.service; l != nil && l.task == task && l.launched() {
+		// A service run's receipt says how the service ended (spec 064).
+		if run != nil {
+			l.whenEnded(func() { e.finishServiceReceipt(run, err, l.receiptEnd()) })
+		}
+		return err
+	}
 	e.finishReceipt(run, err)
 	return err
 }
@@ -721,6 +733,9 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	finishProblems := func(error) {}
 	if spec, ok := task.Problems(); ok && e.problems != nil {
 		stdout, stderr, finishProblems = e.problems.start(task.Name, spec, dir, stdout, stderr)
+	}
+	if e.service != nil && e.service.task == task {
+		return e.launchService(task, sel, lines, dir, env, stdout, stderr)
 	}
 	var err error
 	if e.sandbox != nil {
