@@ -104,6 +104,7 @@ When no receipt is accepted, the line gives the reason:
 | `cached` | a cache hit, not a run |
 | `incomplete` | the run was not fully observed |
 | `service` | a service run, not evidence that the task passes |
+| `subset` | a run of some of the task's packages, not evidence that the task passes |
 | `no-snapshot` | the run was not in a git repository |
 | `changed-during-run` | files changed during the run |
 | `different-snapshot` | the run was on other files than the revision |
@@ -448,6 +449,26 @@ steps:
 
 When two jobs push notes at the same time, one push is refused; fetch and merge the notes as
 shown above, then push again.
+
+## Affected runs
+
+A task that [`rune affected`](affected.md) or an agent's `T__affected` call ran because the
+change reached it writes a receipt with `selection`: the baseline, the reason codes, and,
+when a Go task ran some of its packages, those packages and the scope it would otherwise
+have run. Its dependencies and hooks write ordinary receipts.
+
+```json
+"selection": {
+  "base": {"kind": "head", "rev": "", "commit": "4f1c..."},
+  "reasons": ["input"],
+  "packages": ["./a", "./b", "./c"],
+  "scope": ["./..."]
+}
+```
+
+A run of some of a task's packages passed on those packages only. `rune verify` never accepts
+it, and reports `subset`; reuse never takes it. A selected run of the whole task, without
+`packages`, counts as any other run.
 
 ## What a receipt proves, and what it does not
 

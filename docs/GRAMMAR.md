@@ -72,6 +72,7 @@ AttrItem    = "private"
             | "reuse"                                     (* a trusted receipt may stand in for the run *)
             | "problems" "(" StringLit { "," ProblemsArg } ")"  (* parse the output for agents *)
             | "service" "(" ServiceArg { "," ServiceArg } ")"   (* a process agents start and stop *)
+            | "affected" [ "(" StringLit { "," AffectedArg } ")" ]  (* run what a change reaches *)
             | "applies" "(" StringLit ")"                (* applies the named task's stored plan *)
             | "cache" "(" "inputs" "=" List [ "," "outputs" "=" List ] ")" ;
 AllowPred   = Name "=" StringLit ;               (* a parameter and the one value an agent may run with *)
@@ -79,6 +80,7 @@ PlanArg     = Name "=" StringLit ;               (* file, summary, tool, expires
 OutputArg   = Name "=" StringLit ;               (* head, tail: each at most once, tail required, 1 to 10000 lines *)
 ProblemsArg = Name "=" StringLit ;               (* format, report: each at most once; the first string is the adapter *)
 ServiceArg  = Name "=" StringLit ;               (* ready, timeout: each at most once, ready required *)
+AffectedArg = Name "=" StringLit ;               (* packages: once, required by the "go" adapter *)
 
 (* ---- Expression sublanguage (Pratt-parsed; total, non-Turing-complete) ---- *)
 Expr        = Conditional | Concat ;
@@ -219,6 +221,26 @@ A task has at most one `[service]`. The attribute cannot be combined with `[cach
 `[problems]`, and a service task cannot have an `agent` body or `&&` and `||` hooks, be a
 dependency or a hook of another task, or depend on another service task (`RUNE2024`). On the
 command line it changes nothing. See [Service tasks](mcp.md#service-tasks).
+
+## Affected attribute
+
+`[affected]` gives agents the tool `T__affected`, which runs the task only where the files
+changed since HEAD reach it. `[affected("go", packages="NAME")]` names an adapter, `go` the
+only one, and the parameter that holds the Go packages the body tests; `rune affected` and
+the tool then run only the packages the change reaches. The adapter is the first argument
+and positional; `packages` is named and required with it. A list of arguments without an
+adapter is a parse error.
+
+```rune
+[affected("go", packages="pkgs")]
+[cache(inputs=["**/*.go", "go.mod", "go.sum"])]
+test pkgs:raw="./...":
+    go test {{pkgs}}
+```
+
+A task has at most one `[affected]`. `NAME` must be a parameter of the task, the task cannot
+be a `[service]` or apply a plan (`[applies]`), no parameter may be named `base` or `dryRun`, and `T__affected` must not be
+another tool's name (`RUNE2025`). See [Run what a change affects](how-to/affected.md).
 
 ## MCP output limit setting
 

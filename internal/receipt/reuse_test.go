@@ -87,6 +87,9 @@ func TestReuseReasons(t *testing.T) {
 			r.Runefiles = append(r.Runefiles, RunefileEntry{Path: "../x.rune"})
 		})},
 		{ReasonUncoveredInputs, "uncovered inputs", change(func(r *Receipt) { r.UncoveredInputs = []string{"vendor/a"} })},
+		{ReasonSubset, "a run of some packages", change(func(r *Receipt) {
+			r.Selection = &Selection{Reasons: []string{"input"}, Packages: []string{"./a"}, Scope: []string{"./..."}}
+		})},
 		{ReasonFailureHook, "a failure hook's run", change(func(r *Receipt) { r.Role = RoleFailureHook })},
 		{ReasonStale, "older than the maximum age", change(func(r *Receipt) { r.FinishedAt = t0.Add(-24 * time.Hour) })},
 		{ReasonStale, "finished in the future", change(func(r *Receipt) { r.FinishedAt = t0.Add(2 * time.Hour) })},

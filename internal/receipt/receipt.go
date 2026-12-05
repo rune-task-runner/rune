@@ -67,6 +67,7 @@ type Receipt struct {
 	Status            string          `json:"status"`
 	ExitCode          *int            `json:"exitCode,omitempty"`
 	Service           *Service        `json:"service,omitempty"`
+	Selection         *Selection      `json:"selection,omitempty"`
 	StartedAt         time.Time       `json:"startedAt"`
 	FinishedAt        time.Time       `json:"finishedAt"`
 	DurationMs        int64           `json:"durationMs"`
@@ -80,6 +81,24 @@ type Receipt struct {
 	Outputs           *Outputs        `json:"outputs,omitempty"`
 	Channel           string          `json:"channel"`
 	Claims            *Claims         `json:"claims,omitempty"`
+}
+
+// Selection says that `rune affected` chose the run, and why (spec 065).
+// Packages and Scope are set when a Go task ran some of its packages: such a
+// run is not evidence that the task passes.
+type Selection struct {
+	Base     SelectionBase `json:"base"`
+	Reasons  []string      `json:"reasons"`
+	Packages []string      `json:"packages,omitempty"`
+	Scope    []string      `json:"scope,omitempty"`
+}
+
+// SelectionBase is what the change was measured against: HEAD, or the
+// merge base of a revision and HEAD.
+type SelectionBase struct {
+	Kind   string `json:"kind"`
+	Rev    string `json:"rev"`
+	Commit string `json:"commit"`
 }
 
 // Service is how a service run went: when it became ready, absent when it

@@ -99,6 +99,10 @@ func TestEvaluateReasons(t *testing.T) {
 			r.Runefiles = append(r.Runefiles, RunefileEntry{Path: "../x.rune", Covered: false})
 		}),
 		ReasonUncoveredInputs: change(func(r *Receipt) { r.UncoveredInputs = []string{"vendor/a"} }),
+		// Spec 065: a run of some packages is not the task passing.
+		ReasonSubset: change(func(r *Receipt) {
+			r.Selection = &Selection{Reasons: []string{"input"}, Packages: []string{"./a"}, Scope: []string{"./..."}}
+		}),
 		ReasonService: change(func(r *Receipt) {
 			r.Status, r.Service = StatusService, &Service{ReadyAt: &t0, End: ServiceStopped, Reason: "requested"}
 		}),

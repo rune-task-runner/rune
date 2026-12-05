@@ -112,6 +112,7 @@ var builtinAttributes = []Builtin{
 	{Name: "reuse", Kind: BuiltinAttribute, Signature: "[reuse]", Documentation: "Let rune skip the task when --reuse-key is given and a receipt signed by one of those keys shows it passed, recently, on exactly these files and arguments with this Rune. Its result must depend on nothing else. Needs set receipts."},
 	{Name: "problems", Kind: BuiltinAttribute, Signature: "[problems(\"go\")]", Documentation: "An agent's result lists the problems this task's output reports: file, line, column, severity, code, test and package, when the tool printed them. Adapters: go, tsc, eslint, pytest, tofu. The command line is unchanged."},
 	{Name: "service", Kind: BuiltinAttribute, Signature: "[service(ready=\"http://localhost:3000/health\", timeout=\"60s\")]", Documentation: "The task runs until it is stopped. Over MCP it is four tools, TASK__start, TASK__status, TASK__logs and TASK__stop; start returns once the ready URL answers, and the service belongs to the session that started it. The command line is unchanged."},
+	{Name: "affected", Kind: BuiltinAttribute, Signature: "[affected(\"go\", packages=\"pkgs\")]", Documentation: "rune affected runs the task only when the files changed since HEAD, or since --base, reach its declared inputs. With the go adapter it passes in the named parameter only the packages the change reaches. Over MCP the task gets a TASK__affected tool. A plain run is unchanged."},
 }
 
 // builtinExecutors are the recognized task executors (mirrors runtime.Select).

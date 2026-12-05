@@ -421,6 +421,9 @@ func (e *engine) writeRunReceipt(ctx context.Context, r *receiptRun, runErr erro
 	}
 	rc.Definition = definitionDigest(r.task, rc.Executor)
 	rc.Arguments, rc.ArgumentsRedacted = receiptArgs(r.task, r.params, mask)
+	if sel := e.selected[receiptKey(r.task, r.params)]; sel != nil && r.role == receipt.RoleTask {
+		rc.Selection = maskSelection(*sel, mask)
+	}
 	if r.related.Dependencies != nil || r.related.Follows != "" || r.related.FailureOf != "" || r.related.Reuses != "" {
 		related := r.related
 		rc.Related = &related
@@ -498,6 +501,23 @@ func writeReceipt(ctx context.Context, s *receiptSigner, rc receipt.Receipt) err
 		return err
 	}
 	return receipt.Write(s.dir, rc.ID, line)
+}
+
+// maskSelection is a selection as a receipt records it, its values masked.
+func maskSelection(s receipt.Selection, mask func(string) string) *receipt.Selection {
+	each := func(values []string) []string {
+		if values == nil {
+			return nil
+		}
+		out := make([]string, len(values))
+		for i, v := range values {
+			out[i] = mask(v)
+		}
+		return out
+	}
+	s.Base.Rev = mask(s.Base.Rev)
+	s.Packages, s.Scope = each(s.Packages), each(s.Scope)
+	return &s
 }
 
 // uncoveredInputs are the declared inputs git ignores: no snapshot holds

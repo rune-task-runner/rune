@@ -52,6 +52,7 @@ func TestReadPairsRecords(t *testing.T) {
 	end.Approval = &Approval{Asked: true, Decision: "approved", Tasks: []string{"build"}}
 	end.Grants = []string{"clean"}
 	end.Plan = &Plan{Role: "stored", ID: "p1", Digest: "sha256:ab"}
+	end.Affected = &Affected{Base: "main", Unit: "packages", Ran: 3, Of: 41, Fallback: "go-module-file"}
 	mustAppend(t, l, at, end)
 	mustAppend(t, l, at.Add(time.Second), callStart("bb", at.Add(time.Second)))
 	mustAppend(t, l, at.Add(3*time.Second), Record{Type: TypeRequest, ID: "cc", Time: at.Add(3 * time.Second), Method: "tools/list", Outcome: OutcomeOK})
@@ -82,7 +83,14 @@ func TestReadPairsRecords(t *testing.T) {
 	if a.Error == nil || a.Approval == nil || a.Plan == nil || len(a.Grants) != 1 || a.Session != "s1" {
 		t.Errorf("end fields: %+v", a)
 	}
+	// Spec 065 FR-034.
+	if a.Affected == nil || *a.Affected != (Affected{Base: "main", Unit: "packages", Ran: 3, Of: 41, Fallback: "go-module-file"}) {
+		t.Errorf("affected: %+v", a.Affected)
+	}
 	b := actions[1]
+	if b.Affected != nil {
+		t.Errorf("a call without a selection: %+v", b.Affected)
+	}
 	if b.Outcome != OutcomeIncomplete || b.End != nil || b.ExitCode != nil || b.DurationMs != nil {
 		t.Errorf("a start without an end: %+v", b)
 	}

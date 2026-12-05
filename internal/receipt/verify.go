@@ -27,6 +27,7 @@ const (
 	ReasonDifferentSnap     = "different-snapshot"
 	ReasonUncoveredRunefile = "uncovered-runefile"
 	ReasonUncoveredInputs   = "uncovered-inputs"
+	ReasonSubset            = "subset"
 	ReasonMalformed         = "malformed"
 )
 
@@ -182,6 +183,10 @@ func acceptance(r Receipt, tree string) string {
 		return ReasonUnsupported
 	}
 	switch {
+	// A run of some of a task's packages says nothing of the others
+	// (spec 065).
+	case r.Selection != nil && len(r.Selection.Packages) > 0:
+		return ReasonSubset
 	case r.Source == nil:
 		return ReasonNoSnapshot
 	case r.Source.Before != r.Source.After:

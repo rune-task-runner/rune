@@ -3,6 +3,7 @@ package receipt
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func TestReceiptJSONOmitsEmptyOptionalFields(t *testing.T) {
 	got := string(data)
 	for _, absent := range []string{
 		"parentInvocation", "argumentsRedacted", "overrides", "related", "exitCode", "source",
-		"uncoveredInputs", "outputs", "claims",
+		"uncoveredInputs", "outputs", "claims", "selection",
 	} {
 		if strings.Contains(got, `"`+absent+`"`) {
 			t.Errorf("%s should be omitted when empty: %s", absent, got)
@@ -203,5 +204,35 @@ func TestServiceReceipt(t *testing.T) {
 	failed, _ := json.Marshal(Service{End: ServiceFailed, Reason: "deadline"})
 	if string(failed) != `{"end":"failed","reason":"deadline"}` {
 		t.Errorf("a service that was never ready = %s", failed)
+	}
+}
+
+// Spec 065: a receipt of a selected run says how it was selected.
+func TestSelectionReceipt(t *testing.T) {
+	r := minimalReceipt()
+	r.Selection = &Selection{
+		Base:     SelectionBase{Kind: "merge-base", Rev: "main", Commit: "c0"},
+		Reasons:  []string{"input"},
+		Packages: []string{"./a", "./b"},
+		Scope:    []string{"./..."},
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"selection":{"base":{"kind":"merge-base","rev":"main","commit":"c0"},"reasons":["input"],"packages":["./a","./b"],"scope":["./..."]}`) {
+		t.Errorf("receipt = %s", data)
+	}
+	st, err := Statement(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseStatement(st)
+	if err != nil || got.Selection == nil || got.Selection.Base.Rev != "main" || !slices.Equal(got.Selection.Packages, []string{"./a", "./b"}) {
+		t.Fatalf("round trip = %+v, %v", got.Selection, err)
+	}
+	whole, _ := json.Marshal(Selection{Base: SelectionBase{Kind: "head"}, Reasons: []string{"no-inputs"}})
+	if string(whole) != `{"base":{"kind":"head","rev":"","commit":""},"reasons":["no-inputs"]}` {
+		t.Errorf("a whole run's selection = %s", whole)
 	}
 }

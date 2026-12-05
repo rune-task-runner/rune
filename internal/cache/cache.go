@@ -237,12 +237,37 @@ func outputsExist(root string, outputs []string) bool {
 // expandGlobs expands patterns (supporting **) into a sorted, deduped list of
 // file paths relative to root.
 func expandGlobs(root string, patterns []string) ([]string, error) {
-	set := map[string]bool{}
-	var res []*regexp.Regexp
-	for _, p := range patterns {
-		res = append(res, globToRegexp(p))
+	m := NewMatcher(patterns)
+	out := []string{}
+	err := walkFiles(root, func(rel string) {
+		if _, ok := m.Match(rel); ok {
+			out = append(out, rel)
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	sort.Strings(out)
+	return out, nil
+}
+
+// ListFiles lists every file under root, relative to it, with forward
+// slashes, sorted, leaving out the .rune and .git directories: the files the
+// cache's input patterns are matched against. Entries it cannot read are
+// left out.
+func ListFiles(root string) ([]string, error) {
+	var out []string
+	if err := walkFiles(root, func(rel string) { out = append(out, rel) }); err != nil {
+		return nil, err
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// walkFiles calls fn with each file ListFiles lists, unsorted. Only what fn
+// keeps is held, so a large tree costs no memory for files no pattern wants.
+func walkFiles(root string, fn func(rel string)) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -257,25 +282,40 @@ func expandGlobs(root string, patterns []string) ([]string, error) {
 		if err != nil {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
-		for _, re := range res {
-			if re.MatchString(rel) {
-				set[rel] = true
-				break
-			}
-		}
+		fn(filepath.ToSlash(rel))
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(set))
-	for f := range set {
-		out = append(out, f)
-	}
-	sort.Strings(out)
-	return out, nil
 }
+
+// Matcher matches paths relative to the cache root against a task's input
+// patterns, with the cache's rules: ** crosses directories, * and ? do not.
+type Matcher struct {
+	patterns []string
+	res      []*regexp.Regexp
+}
+
+// NewMatcher compiles patterns.
+func NewMatcher(patterns []string) *Matcher {
+	m := &Matcher{patterns: patterns, res: make([]*regexp.Regexp, len(patterns))}
+	for i, p := range patterns {
+		m.res[i] = globToRegexp(p)
+	}
+	return m
+}
+
+// Match returns the first pattern that matches rel, a path relative to the
+// root with forward slashes.
+func (m *Matcher) Match(rel string) (string, bool) {
+	for i, re := range m.res {
+		if re.MatchString(rel) {
+			return m.patterns[i], true
+		}
+	}
+	return "", false
+}
+
+// Patterns returns the patterns m was made from.
+func (m *Matcher) Patterns() []string { return m.patterns }
 
 // globToRegexp converts a glob pattern (with ** and *) to an anchored regexp.
 func globToRegexp(pattern string) *regexp.Regexp {
