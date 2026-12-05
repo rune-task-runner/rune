@@ -42,6 +42,7 @@ type Action struct {
 	Approval  *Approval  `json:"approval,omitempty"`
 	Grants    []string   `json:"grants,omitempty"`
 	Plan      *Plan      `json:"plan,omitempty"`
+	Affected  *Affected  `json:"affected,omitempty"`
 	Sandbox   *Sandbox   `json:"sandbox,omitempty"`
 	Project   *Project   `json:"project,omitempty"`
 
@@ -243,6 +244,7 @@ func finish(a *Action, end Record) {
 	a.Approval = end.Approval
 	a.Grants = end.Grants
 	a.Plan = end.Plan
+	a.Affected = end.Affected
 	if end.Arguments != nil && len(end.Arguments.Effective) > 0 {
 		args := Arguments{Effective: end.Arguments.Effective}
 		if a.Arguments != nil {

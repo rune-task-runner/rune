@@ -112,6 +112,7 @@ func (a *mcpAdapter) Tasks() []mcpserver.TaskInfo {
 			Network:          t.Attr(ast.AttrNetwork) != nil || reachesNetwork,
 			ReadOnly:         t.Attr(ast.AttrReadonly) != nil,
 			AppliesPlan:      t.AppliesPlan(),
+			Affected:         t.Affected() != nil,
 			// Static Runefile text, but capped like every agent-facing string
 			// so an absurd [returns] cannot bloat the tool list (FR-011).
 			Returns: capAgentText(t.Returns()),
@@ -384,12 +385,23 @@ func (a *mcpAdapter) maskText(s string) string {
 // before anything runs (spec 050). With an approval pending, it asks after
 // that, so nobody is asked about a call a policy refuses.
 func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]string, lists map[string][]string, limit int, pending *pendingApproval) (mcpserver.Result, error) {
+	res, _, err := a.callWith(ctx, name, args, lists, limit, pending, nil)
+	return res, err
+}
+
+// rootsFunc chooses what an authorized call runs in place of the task it
+// names with its arguments (spec 065). No invocation runs nothing.
+type rootsFunc func(eng *engine, inv scheduler.Invocation) ([]scheduler.Invocation, error)
+
+// callWith is call, with roots choosing what runs when it is set. ran says
+// whether anything ran.
+func (a *mcpAdapter) callWith(ctx context.Context, name string, args map[string]string, lists map[string][]string, limit int, pending *pendingApproval, roots rootsFunc) (mcpserver.Result, bool, error) {
 	// The audit record of this call, or nil on a server that keeps none.
 	// Each refusal below says which kind it is (spec 052).
 	rec := mcpserver.AuditFromContext(ctx)
 	t, ok := a.tasks[name]
 	if !ok {
-		return mcpserver.Result{}, errorf("unknown task: %s", name)
+		return mcpserver.Result{}, false, errorf("unknown task: %s", name)
 	}
 	// Defense-in-depth for direct Engine.Call users (embedders, tests): over
 	// the real MCP transport a mismatched task is never registered as a tool,
@@ -397,7 +409,7 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 	// the Engine contract safe for callers that bypass tool registration.
 	if !t.AvailableOn(a.goos) {
 		rec.SetErrorKind(mcpserver.AuditKindPolicy)
-		return mcpserver.Result{}, availabilityErr(name, t, a.goos)
+		return mcpserver.Result{}, false, availabilityErr(name, t, a.goos)
 	}
 	// The capture is bounded while the task writes, not cut afterwards, so a
 	// task that prints without end cannot grow this long-lived server (spec
@@ -426,10 +438,16 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 	eng := a.callEngine(ctx, t, mopts, &syncWriter{w: fixSink})
 	params, err := a.authorize(ctx, eng, t, args, lists, pending, nil)
 	if err != nil {
-		return mcpserver.Result{}, err
+		return mcpserver.Result{}, false, err
+	}
+	invs := []scheduler.Invocation{{Task: t, Params: params}}
+	if roots != nil {
+		if invs, err = roots(eng, invs[0]); err != nil || len(invs) == 0 {
+			return mcpserver.Result{}, false, err
+		}
 	}
 
-	runErr := scheduler.Run(eng, []scheduler.Invocation{{Task: t, Params: params}})
+	runErr := scheduler.Run(eng, invs)
 	code := ExitSuccess
 	cancelled := false
 	if runErr != nil {
@@ -458,7 +476,7 @@ func (a *mcpAdapter) call(ctx context.Context, name string, args map[string]stri
 	if t.AgentSummary() && code != ExitSuccess {
 		res.Failure = failureFacts(cancelled, t, runErr, a.root, a.maskText)
 	}
-	return res, nil
+	return res, true, nil
 }
 
 // callEngine builds the engine of one call of t from an agent, writing to

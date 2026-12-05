@@ -143,6 +143,8 @@ type AuditEnd struct {
 	Approval  *AuditApproval
 	Grants    []string
 	Plan      *AuditPlan
+	// Affected is the selection of a T__affected call (spec 065).
+	Affected *AuditAffected
 }
 
 // AuditArg is one parameter and what the task was bound to.
@@ -220,6 +222,7 @@ type CallAudit struct {
 	approval  *AuditApproval
 	grants    []string
 	plan      *AuditPlan
+	affected  *AuditAffected
 	// answeredOK marks a call that ran no task and succeeded: the status,
 	// logs and stop of a service. startFailed marks the start of a service
 	// that ran and did not become ready (spec 064).
@@ -362,6 +365,17 @@ func (c *CallAudit) ran(exit int, grants []string) {
 	c.grants = grants
 }
 
+// setAffected records what a T__affected call selected, its base masked.
+func (c *CallAudit) setAffected(a AuditAffected) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a.Base = redactText(a.Base, c.redact, maxAuditValueBytes)
+	c.affected = &a
+}
+
 // answered records a call that ran no task and answered: the status, logs
 // or stop of a service.
 func (c *CallAudit) answered() {
@@ -429,6 +443,7 @@ func (c *CallAudit) end(ctx context.Context, start time.Time, callErr error) Aud
 		Approval:  c.approval,
 		Grants:    c.grants,
 		Plan:      c.plan,
+		Affected:  c.affected,
 	}
 	if callErr != nil && e.Error == "" {
 		e.Error = c.errorText(callErr.Error())
@@ -546,6 +561,8 @@ func (s *Server) auditCall(ctx context.Context, method string, req mcp.Request, 
 		call.Task = t.Name
 	} else if st, known := snap.services[name]; known {
 		call.Task = st.task.Name
+	} else if at, known := snap.affected[name]; known {
+		call.Task = at.Name
 	} else {
 		rec.unknown = true
 	}

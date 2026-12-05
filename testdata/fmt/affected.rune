@@ -1,0 +1,8 @@
+# The affected attribute (spec 065): rune affected selects the task, and over MCP it gets a test__affected tool.
+[affected( "go" , packages = "pkgs" )]
+test pkgs="./...":
+    @go test {{pkgs}}
+
+[ affected ]
+lint:
+    @npm run lint

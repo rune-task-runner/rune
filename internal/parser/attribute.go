@@ -105,7 +105,14 @@ func (p *parser) parseAttrItem() *ast.Attribute {
 		return a
 
 	case ast.AttrProblems:
-		p.parseProblemsArgs(a)
+		p.parseAdapterArgs(a, ast.ProblemAdapterNames())
+		return a
+
+	case ast.AttrAffected:
+		// Bare, or an adapter with its arguments (spec 065).
+		if p.curKind() == token.LPAREN {
+			p.parseAdapterArgs(a, ast.AffectedAdapterGo)
+		}
 		return a
 
 	case ast.AttrService:
@@ -185,11 +192,13 @@ func (p *parser) parseNamedStringArgs(a *ast.Attribute, nameWhat, valueWhat stri
 	}
 }
 
-// parseProblemsArgs parses problems("adapter", name="value", ...): the
-// adapter's string into a.Str, then named string arguments into a.Allow, as
-// parseNamedStringArgs does (spec 063). One mistake gives one error.
-func (p *parser) parseProblemsArgs(a *ast.Attribute) {
-	if _, ok := p.expect(token.LPAREN, "to open problems(...)"); !ok {
+// parseAdapterArgs parses name("adapter", key="value", ...): the adapter's
+// string into a.Str, then named string arguments into a.Allow, as
+// parseNamedStringArgs does. [problems] (spec 063) and [affected] (spec 065)
+// share it; adapters names them for the error of a missing adapter. One
+// mistake gives one error.
+func (p *parser) parseAdapterArgs(a *ast.Attribute, adapters string) {
+	if _, ok := p.expect(token.LPAREN, "to open "+a.Kind+"(...)"); !ok {
 		return
 	}
 	ok := false
@@ -201,10 +210,10 @@ func (p *parser) parseProblemsArgs(a *ast.Attribute) {
 			ok = p.parseNamedStrings(a, "an argument name", "the argument's value")
 		}
 	} else {
-		p.codef(diag.CodeInvalidAttribute, p.cur().Span, "problems(...) requires an adapter name: %s", ast.ProblemAdapterNames())
+		p.codef(diag.CodeInvalidAttribute, p.cur().Span, "%s(...) requires an adapter name: %s", a.Kind, adapters)
 	}
 	if ok {
-		if rp, closed := p.expect(token.RPAREN, "to close problems(...)"); closed {
+		if rp, closed := p.expect(token.RPAREN, "to close "+a.Kind+"(...)"); closed {
 			a.Sp = a.Sp.To(rp.Span)
 			return
 		}

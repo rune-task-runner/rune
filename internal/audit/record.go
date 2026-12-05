@@ -119,6 +119,18 @@ type Plan struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+// Affected is what a T__affected call selected (spec 065): against what
+// base, whether it was a dry run, how many of how many tasks or packages it
+// ran, and the code of a fallback or a whole-scope reason.
+type Affected struct {
+	Base     string `json:"base"`
+	DryRun   bool   `json:"dryRun"`
+	Unit     string `json:"unit"`
+	Ran      int    `json:"ran"`
+	Of       int    `json:"of"`
+	Fallback string `json:"fallback"`
+}
+
 // Record is one stored line. Which fields are set depends on Type and Phase.
 type Record struct {
 	V     int       `json:"v"`
@@ -144,6 +156,7 @@ type Record struct {
 	Approval  *Approval  `json:"approval,omitempty"`
 	Grants    []string   `json:"grants,omitempty"`
 	Plan      *Plan      `json:"plan,omitempty"`
+	Affected  *Affected  `json:"affected,omitempty"`
 	Sandbox   *Sandbox   `json:"sandbox,omitempty"`
 	Project   *Project   `json:"project,omitempty"`
 

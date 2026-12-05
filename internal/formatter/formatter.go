@@ -172,6 +172,8 @@ func formatAttr(a *ast.Attribute) string {
 		return fmt.Sprintf("[%s(%s)]", a.Kind, ast.FormatAllow(a.Allow))
 	case ast.AttrProblems:
 		return fmt.Sprintf("[%s(%s)]", a.Kind, ast.FormatProblems(a))
+	case ast.AttrAffected:
+		return ast.FormatAffected(a)
 	default:
 		if a.Str != "" {
 			return fmt.Sprintf("[%s(%s)]", a.Kind, strconv.Quote(a.Str))
