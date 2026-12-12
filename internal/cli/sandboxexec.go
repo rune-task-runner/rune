@@ -395,20 +395,26 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 	default:
 		return &UsageError{Err: errorf("executor %q is not supported yet", sel.Display)}
 	}
+	return e.launchConfined(e.ctx, task, job, stdout, stderr)
+}
 
+// launchConfined runs job in a worker inside the task's sandbox, for as
+// long as ctx lasts.
+func (e *engine) launchConfined(ctx context.Context, task *ast.Task, job sandboxJob, stdout, stderr io.Writer) error {
+	sb := e.sandbox
 	tmp, cache, cleanup, err := sb.state.privateDirs()
 	if err != nil {
 		return &sandboxStartError{task: task.Name, detail: err.Error()}
 	}
 	defer cleanup()
 	spec := sb.spec(task, tmp, cache)
-	result, started, err := sb.state.launch(e.ctx, spec, job, e.opts.Stdin, stdout, stderr)
+	result, started, err := sb.state.launch(ctx, spec, job, e.opts.Stdin, stdout, stderr)
 	switch {
-	case e.ctx.Err() != nil && !started:
+	case ctx.Err() != nil && !started:
 		// Cancelled before the worker started: the body never ran.
-		return &bodyNotRunError{err: e.ctx.Err()}
-	case e.ctx.Err() != nil:
-		return e.ctx.Err()
+		return &bodyNotRunError{err: ctx.Err()}
+	case ctx.Err() != nil:
+		return ctx.Err()
 	case !started:
 		// The next call asks the backend again instead of trusting an
 		// answer that just proved wrong.
@@ -417,7 +423,7 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 	case err != nil:
 		return &sandboxWorkerError{task: task.Name, detail: exitText(err)}
 	}
-	return errorOf(result, e.ctx)
+	return errorOf(result, ctx)
 }
 
 // spec is the sandbox of one body of task, with its private directories.

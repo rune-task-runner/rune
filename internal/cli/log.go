@@ -423,6 +423,9 @@ func rowOf(a audit.Action, loc *time.Location, layout string) logRow {
 		row.cols[1] = printableLine(a.Type)
 	}
 
+	if a.Affected != nil {
+		row.details = append(row.details, affectedLogText(a.Affected))
+	}
 	if a.Error != nil && (a.Error.Kind != "" || a.Error.Message != "") {
 		message, _, _ := strings.Cut(a.Error.Message, "\n")
 		row.details = append(row.details, strings.TrimSuffix(printableLine(a.Error.Kind)+": "+cutLine(printableLine(message), maxLogErrorRunes), ": "))
@@ -464,6 +467,19 @@ func rowOf(a audit.Action, loc *time.Location, layout string) logRow {
 		row.details = append(row.details, fmt.Sprintf("no completion was recorded: the %s is still running or the server stopped", what))
 	}
 	return row
+}
+
+// affectedLogText is the detail line of a T__affected call (spec 065).
+func affectedLogText(s *audit.Affected) string {
+	verb := "ran"
+	if s.DryRun {
+		verb = "dry run, would run"
+	}
+	text := fmt.Sprintf("affected: %s %d of %d %s since %s", verb, s.Ran, s.Of, printableLine(s.Unit), printableLine(cmp.Or(s.Base, "HEAD")))
+	if s.Fallback != "" {
+		text += " (" + printableLine(s.Fallback) + ")"
+	}
+	return text
 }
 
 // callName is what the row of a call names: the task, or the tool when it

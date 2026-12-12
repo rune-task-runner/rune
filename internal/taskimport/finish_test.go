@@ -285,10 +285,11 @@ func TestFinishCIIsARuneCommand(t *testing.T) {
 	}
 }
 
-// rune verify and rune receipt are commands (spec 060), so tasks of those
-// names are run with rune -- NAME, and the importer says so.
+// rune verify and rune receipt are commands (spec 060), as is rune affected
+// (spec 065), so tasks of those names are run with rune -- NAME, and the
+// importer says so.
 func TestFinishReceiptCommandsAreRuneCommands(t *testing.T) {
-	for _, name := range []string{"verify", "receipt"} {
+	for _, name := range []string{"verify", "receipt", "affected"} {
 		src := &source{tasks: []*Task{{Source: name, Line: 1}}}
 		mustFinish(t, src, Options{Format: FormatMake, SourceName: "Makefile"})
 		want := name + " is also a rune command: run the task with rune -- " + name

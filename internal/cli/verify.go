@@ -357,6 +357,8 @@ func reasonText(v receipt.Verdict, at string) string {
 		return "the Runefile or an import is outside the repository or ignored: " + s.Uncovered
 	case receipt.ReasonUncoveredInputs:
 		return fmt.Sprintf("%d declared inputs are ignored by git", s.UncoveredInputs)
+	case receipt.ReasonSubset:
+		return "a run of some of the task's packages, not evidence that the task passes"
 	}
 	return v.Reason
 }

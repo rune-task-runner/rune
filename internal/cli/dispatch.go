@@ -136,6 +136,9 @@ type Options struct {
 	// noBody is set by `rune ci run --key`, which runs no body: no receipt
 	// is signed and none reused, so no signer or trust root is prepared.
 	noBody bool
+	// affected, when set, runs only the named tasks a change reaches
+	// (`rune affected`, spec 065).
+	affected *AffectedFlags
 }
 
 // ctx returns the invocation context, defaulting to Background.

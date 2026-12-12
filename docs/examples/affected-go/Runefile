@@ -1,0 +1,7 @@
+# The Go adapter: `rune affected test` runs only the packages a change reaches.
+
+# Run the tests of the packages in pkgs.
+[affected("go", packages="pkgs")]
+[cache(inputs=["**/*.go", "**/testdata/**", "go.mod", "go.sum"])]
+test pkgs:raw="./...":
+    go test {{pkgs}}

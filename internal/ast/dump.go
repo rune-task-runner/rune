@@ -108,6 +108,8 @@ func dumpAttr(b *strings.Builder, a *Attribute) {
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatAllow(a.Allow))
 	case AttrProblems:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatProblems(a))
+	case AttrAffected:
+		fmt.Fprintf(b, "    Attr %s\n", strings.Trim(FormatAffected(a), "[]"))
 	default:
 		if a.Str != "" {
 			fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, strconv.Quote(a.Str))

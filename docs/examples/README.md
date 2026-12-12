@@ -50,6 +50,7 @@ Each isolates one feature so you can see exactly how it works.
 | [os-filtering](os-filtering/README.md) | Tasks restricted to a specific OS. |
 | [plan-apply-opentofu](plan-apply-opentofu/README.md) | Applying only the plan a person approved, with `[plan]` and `[applies]`. Needs opentofu. |
 | [plan-apply-terraform](plan-apply-terraform/README.md) | The same with Terraform. Needs terraform. |
+| [affected-go](affected-go/README.md) | Running only the Go packages a change reaches, with `rune affected`. Needs go. |
 | [dev-server](dev-server/README.md) | A server an agent starts, checks, reads and stops over MCP, with `[service]`. Needs go to run the server. |
 
 ## How to run any example

@@ -1,0 +1,13 @@
+File
+  Task test
+    doc: "The affected attribute (spec 065): rune affected selects the task, and over MCP it gets a test__affected tool."
+    Attr cache(inputs=["go.mod", "go.sum", "**/*.go", "**/testdata/**"])
+    Attr affected("go", packages="pkgs")
+    Param pkgs defaulted = "./..."
+    Body
+      @"go test -race {{pkgs}}"
+  Task lint
+    Attr cache(inputs=["web/**"])
+    Attr affected
+    Body
+      @"npm run lint"

@@ -39,10 +39,20 @@ func TestRecordEncode(t *testing.T) {
 			t.Errorf("line lacks %s: %s", want, text)
 		}
 	}
-	for _, absent := range []string{"session", "client", "error", "approval", "plan", "project", "remote", "suppressed", "supplied"} {
+	for _, absent := range []string{"session", "client", "error", "approval", "plan", "project", "remote", "suppressed", "supplied", "affected"} {
 		if strings.Contains(text, `"`+absent+`"`) {
 			t.Errorf("line holds the unset field %q: %s", absent, text)
 		}
+	}
+
+	// Spec 065 FR-034: every field of a selection is written, an empty
+	// fallback too.
+	rec.Affected = &Affected{Base: "HEAD", DryRun: true, Unit: "tasks", Ran: 1, Of: 2}
+	if line, err = rec.Encode(); err != nil {
+		t.Fatal(err)
+	}
+	if want := `"affected":{"base":"HEAD","dryRun":true,"unit":"tasks","ran":1,"of":2,"fallback":""}`; !strings.Contains(string(line), want) {
+		t.Errorf("line lacks %s: %s", want, line)
 	}
 }
 

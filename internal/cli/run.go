@@ -135,6 +135,9 @@ func execute(opts Options, runefile string, args []string) error {
 	if opts.nodeRun != nil && (len(overrides) > 0 || len(rawInvs) != 1) {
 		return usagef("rune ci run runs one task with its arguments: rune ci run TASK [ARG...]")
 	}
+	if opts.affected != nil && len(rawInvs) == 0 {
+		return &UsageError{Err: errNoAffectedTask}
+	}
 
 	// Bare `rune` (a real run with no task requested) prints the version + task
 	// overview instead of running anything — Rune no longer auto-runs a default
@@ -196,6 +199,18 @@ func execute(opts Options, runefile string, args []string) error {
 		eng.planIdent = eng.identity()
 	}
 
+	// rune affected replaces the named invocations by those the change
+	// reaches; a preview is done once it printed them (spec 065).
+	var invs []scheduler.Invocation
+	if opts.affected != nil {
+		if invs, err = eng.resolveRoots(rawInvs); err != nil {
+			return err
+		}
+		if invs, err = eng.runAffected(invs, *opts.affected); err != nil || len(invs) == 0 {
+			return maskErr(err, set)
+		}
+	}
+
 	// Receipts are prepared before anything runs: a signing key that cannot
 	// be had stops the run here (spec 060).
 	if settings.Receipts && plan == planRun && !opts.noBody {
@@ -217,9 +232,10 @@ func execute(opts Options, runefile string, args []string) error {
 		}
 	}
 
-	invs, err := eng.resolveRoots(rawInvs)
-	if err != nil {
-		return err
+	if opts.affected == nil {
+		if invs, err = eng.resolveRoots(rawInvs); err != nil {
+			return err
+		}
 	}
 
 	// Every task on the command line is checked before the first one runs.
@@ -394,6 +410,15 @@ type engine struct {
 	// body launches a worker and returns once the service is ready. Nil on
 	// the command line, where a service runs in the foreground.
 	service *serviceLaunch
+
+	// goBlocked, when set, is why the sandbox of an agent's preview cannot
+	// run: its go list queries then run nowhere (spec 065 R13).
+	goBlocked error
+
+	// selected holds, by memo key, how `rune affected` chose each
+	// invocation it runs; their receipts record it (spec 065). Nil for
+	// every other run.
+	selected map[string]*receipt.Selection
 }
 
 // resolveRoots turns CLI task invocations into scheduler roots. Bare `rune`

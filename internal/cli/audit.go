@@ -239,6 +239,9 @@ func (a *auditor) CallEnded(_ context.Context, call mcpserver.AuditCall, end mcp
 	if end.Plan != nil {
 		rec.Plan = &audit.Plan{Role: end.Plan.Role, ID: end.Plan.ID, Digest: digestText(end.Plan.Digest)}
 	}
+	if s := end.Affected; s != nil {
+		rec.Affected = &audit.Affected{Base: s.Base, DryRun: s.DryRun, Unit: s.Unit, Ran: s.Ran, Of: s.Of, Fallback: s.Fallback}
+	}
 	if err := a.log.Append(call.Start, rec, true); err != nil {
 		a.warn.always(err, a.log.Dir())
 		// The text is a block of the tool result, written for the agent.

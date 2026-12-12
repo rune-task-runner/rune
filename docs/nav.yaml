@@ -35,6 +35,7 @@ groups:
       - how-to/import-from-other-runners.md
       - how-to/ci-github.md
       - how-to/receipts.md
+      - how-to/affected.md
       - how-to/agent-setup.md
       - how-to/agent-instructions.md
       - how-to/learn-tasks-from-agent.md

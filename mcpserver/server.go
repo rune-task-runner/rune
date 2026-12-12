@@ -113,6 +113,9 @@ type TaskInfo struct {
 	// tools, T__start, T__status, T__logs and T__stop, and no tool of its
 	// own name. The engine must be a ServiceEngine to start it.
 	Service *ServiceInfo
+	// Affected adds the tool T__affected next to the task's own, when the
+	// engine is an AffectedEngine (spec 065).
+	Affected bool
 }
 
 // check validates one string value against the parameter's advertised

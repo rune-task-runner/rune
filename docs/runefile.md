@@ -373,6 +373,7 @@ Attributes sit on their own line(s) above a task in `[...]`:
 [problems("go")]                # an agent's result lists the problems the output reports
 [service(ready="http://localhost:3000/health")]  # agents start, check, read and stop it as a service
 [reuse]                         # with --reuse-key, a trusted receipt may stand in for the run
+[affected("go", packages="pkgs")]  # rune affected runs only the Go packages a change reaches
 [plan(file="tfplan", summary="tfplan.txt")]  # the task makes a plan, which Rune stores
 [applies("plan")]               # runs only with the approved plan of the named task, once
 [script("/usr/bin/env python3")]  # run the whole body as a script under this interpreter
@@ -484,6 +485,23 @@ not on the environment, the network or ignored files. Without `--reuse-key` it c
 nothing. It cannot be combined with `[confirm]`, `[plan]`, `[applies]` or `[network]`, or be
 used on an `agent` task (`RUNE2022`). See
 [Reuse evidence in CI](how-to/receipts.md#reuse-evidence-in-ci).
+
+`[affected]` gives an AI agent the tool `T__affected` beside the task's own: it runs the task
+only where the files changed since HEAD reach it, as [`rune affected`](how-to/affected.md)
+does on the command line, which needs no attribute. `[affected("go", packages="NAME")]` also
+says that the parameter `NAME` holds the Go packages the body tests: `rune affected` and the
+tool then run only the packages the change reaches, through that parameter. `go` is the only
+adapter; `NAME` must be a parameter of the task. The attribute cannot be on a `[service]`
+or `[applies]` task or be given twice, no parameter may be named `base` or `dryRun`, and the tool's name
+must not be another tool's; each is a static error (`RUNE2025`).
+
+```rune
+# Run the tests.
+[affected("go", packages="pkgs")]
+[cache(inputs=["**/*.go", "**/testdata/**", "go.mod", "go.sum"])]
+test pkgs:raw="./...":
+    go test {{pkgs}}
+```
 
 `[context]` marks at most one task as the project's **context hook**: Rune runs it
 when an agent session starts and injects its output into the agent's context — see

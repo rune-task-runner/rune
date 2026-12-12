@@ -63,6 +63,12 @@ const (
 	// be combined with, hooks on a service, a service run as a dependency or
 	// hook, or a tool name another task's tool already has (spec 064).
 	CodeInvalidService = "RUNE2024"
+	// Invalid [affected]: an adapter other than go, go without packages, an
+	// unknown or repeated argument, a packages value that is not a parameter
+	// of the task, a second attribute, [affected] on a [service] task, a
+	// parameter named base or dryRun, or a tool name another tool already
+	// has (spec 065).
+	CodeInvalidAffected = "RUNE2025"
 
 	// Project diagnostics (RUNE3xxx) — always error severity.
 	CodeUnresolvedImport   = "RUNE3001"

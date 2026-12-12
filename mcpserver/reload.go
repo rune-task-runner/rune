@@ -19,6 +19,8 @@ type snapshot struct {
 	// a call to an unknown tool.
 	tasks    map[string]TaskInfo
 	services map[string]serviceTool
+	// affected holds the tasks of the T__affected tools, by tool name.
+	affected map[string]TaskInfo
 	// exposed counts the tasks registered as tools, exposable the tasks the
 	// engine offered.
 	exposed, exposable int
@@ -37,8 +39,10 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 		engine:      engine,
 		tasks:       map[string]TaskInfo{},
 		services:    map[string]serviceTool{},
+		affected:    map[string]TaskInfo{},
 		outputLimit: clampLimit(outputLimit),
 	}
+	_, selects := engine.(AffectedEngine)
 	tools := map[string]*mcp.Tool{}
 	var services []TaskInfo
 	for _, t := range engine.Tasks() {
@@ -56,6 +60,19 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 		tool := toolFor(t)
 		tools[tool.Name] = tool
 		next.tasks[tool.Name] = t
+		if t.Affected && selects {
+			at := affectedTool(t)
+			next.affected[at.Name] = t
+		}
+	}
+	// A task's tool keeps its name: the analyzer refuses a Runefile where
+	// an affected tool takes another task's, so this only guards.
+	for name, t := range next.affected {
+		if _, taken := tools[name]; taken {
+			delete(next.affected, name)
+			continue
+		}
+		tools[name] = affectedTool(t)
 	}
 	// A service task is its four tools. A task's tool keeps its name: a
 	// Runefile the analyzer accepted has no such clash.
@@ -110,6 +127,10 @@ func (s *Server) Replace(engine Engine, outputLimit int) Change {
 		s.registered[name] = advertised
 		if _, ok := next.services[name]; ok {
 			s.mcp.AddTool(tool, s.serviceHandler(name))
+			continue
+		}
+		if _, ok := next.affected[name]; ok {
+			s.mcp.AddTool(tool, s.affectedHandler(name))
 			continue
 		}
 		s.mcp.AddTool(tool, s.handler(name))

@@ -209,6 +209,19 @@ func (r *Repo) hidesChanges(ctx context.Context, env []string) (bool, error) {
 	return false, nil
 }
 
+// Output runs git with args at the top of the working tree and returns its
+// standard output. It is for reads: a failure carries git's standard error.
+func (r *Repo) Output(ctx context.Context, args ...string) ([]byte, error) {
+	out, _, err := runGit(ctx, r.Top, nil, nil, args...)
+	return out, err
+}
+
+// HidesChanges reports whether the index marks an entry assume-unchanged or
+// skip-worktree: git diff does not report changes to such a file.
+func (r *Repo) HidesChanges(ctx context.Context) (bool, error) {
+	return r.hidesChanges(ctx, nil)
+}
+
 // CheckIgnore returns those of paths (relative to the top, forward slashes)
 // that git ignores and does not track: a snapshot cannot hold them.
 func (r *Repo) CheckIgnore(ctx context.Context, paths []string) ([]string, error) {

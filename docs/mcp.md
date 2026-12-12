@@ -870,6 +870,64 @@ With `set receipts`, a service run writes one receipt when it ends, with the sta
 `service`; it is never evidence that the task passes. See
 [Receipts](how-to/receipts.md#what-a-receipt-records).
 
+## Run what a change affects
+
+A task marked `[affected]`, or `[affected("go", packages="NAME")]`, gets a second tool next
+to its own: `T__affected` (`test__affected` for `test`, `web__test__affected` for
+`web::test`). It runs the task as its tool does, but only where the files changed since HEAD
+reach it, and says what it skipped and why: the selection of
+[`rune affected`](how-to/affected.md), for one task.
+
+```rune
+# Run the tests.
+[affected("go", packages="pkgs")]
+[cache(inputs=["**/*.go", "**/testdata/**", "go.mod", "go.sum"])]
+test pkgs:raw="./...":
+    go test {{pkgs}}
+```
+
+The tool takes the task's parameters, with the task tool's schema, and two more:
+
+| Argument | Meaning |
+|---|---|
+| `base` | A branch or revision: also count what was committed since it and HEAD diverged |
+| `dryRun` | Select and report, run nothing |
+
+No parameter of the task may be named `base` or `dryRun` (RUNE2025). The tool has the task
+tool's hints and exists when the task's tool would: a hidden task has neither.
+
+Without `dryRun` the call passes every gate a call of the task's tool passes: `[confirm]`
+grants and approvals, `[agent-allow]`, argument checks and the sandbox, then runs the
+selection through the same path. With `dryRun` it runs nothing, so it needs no grant and asks
+nobody; the arguments and `[agent-allow]` are still checked. On a server that enforces the
+sandbox, the Go adapter's `go list` queries run in the task's sandbox, without the network
+unless the task is `[network]`; when the sandbox cannot start, the task runs its whole scope
+and no query runs outside it. A Go task whose narrowed packages `[agent-allow]` would refuse
+runs its whole scope (`go-policy`).
+
+The result starts with one line that says what ran, then, when something ran, the task's
+output as a task tool's result gives it:
+
+```text
+test: ran 3 of 4 packages (changes since HEAD)
+ok  	example.com/affected/a	0.002s
+...
+[exit 0]
+```
+
+`structuredContent` holds the task tool's fields and `affected`, the same document as
+`rune affected --dry-run --json` (see [Run what a change affects](how-to/affected.md#preview-the-selection)).
+`isError` is set when the run failed; a dry run, or a selection that ran nothing, is not an
+error.
+
+The call is recorded in the [audit log](#the-audit-log) with an `affected` object: the
+baseline, whether it was a dry run, the unit, how many ran of how many, and the code of a
+fallback. `rune log` shows it under the call:
+
+```text
+          affected: ran 3 of 4 packages since HEAD
+```
+
 ## Reloading
 
 A running server follows its Runefile. It watches the Runefile and every file it imports or
@@ -1941,6 +1999,7 @@ attempts as well as the runs.
 | The tasks the operator's `--allow-destructive` allowed | At the end |
 | The id and digest of the plan the call stored or applied | At the end |
 | The events of a service: ready, failed, exited, stopped | When they happen, as `service` records |
+| What a `T__affected` call selected: the baseline, dry run or not, how many ran of how many, the fallback | At the end |
 
 A request that is not a tool call, such as `initialize` or `tools/list`, gets one record
 with its method, session, client and duration, and nothing of its content. A request
