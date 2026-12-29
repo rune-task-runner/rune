@@ -242,6 +242,22 @@ A task has at most one `[affected]`. `NAME` must be a parameter of the task, the
 be a `[service]` or apply a plan (`[applies]`), no parameter may be named `base` or `dryRun`, and `T__affected` must not be
 another tool's name (`RUNE2025`). See [Run what a change affects](how-to/affected.md).
 
+## Verify attribute
+
+`[verify("COMMAND")]` and `[verify("COMMAND", timeout="DURATION")]` give a task a shell command
+that must exit 0 after the body did, for the task to succeed. The command is the first argument
+and positional; `{{...}}` in it is resolved as in a body. `timeout` is a Go duration from `1s`
+to `10m`, `1m` when absent.
+
+```rune
+[verify("curl -sf --max-time 5 https://{{env}}.example.com/health", timeout="30s")]
+deploy env:enum("staging", "production"):
+    ./scripts/deploy.sh {{env}}
+```
+
+A task has at most one `[verify]`, and the attribute cannot be combined with `[service]` or
+`[plan]` (`RUNE2026`). See [Check a task's result](how-to/verify.md).
+
 ## MCP output limit setting
 
 One string-valued setting caps the task output a tool result returns to an

@@ -34,6 +34,7 @@ func Analyze(f *ast.File) diag.List {
 	a.checkReuse()
 	a.checkService()
 	a.checkAffected()
+	a.checkVerify()
 	a.checkContext()
 	a.checkReadonly()
 	a.checkExpressions()
@@ -420,6 +421,9 @@ func (a *analyzer) checkExpressions() {
 		}
 		for _, bl := range t.Body {
 			a.resolveInterpolations(bl, params)
+		}
+		if check := verifyLine(t); check != nil {
+			a.resolveInterpolations(check, params)
 		}
 	}
 }

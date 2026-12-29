@@ -1,0 +1,15 @@
+# A deployment that must be checked. The "server" is a file, so the example
+# runs without a network: live-ENV.txt holds the version that is live.
+
+# Deploy a version, then check that it is the one that is live.
+[verify("read live < live-{{env}}.txt; read want < VERSION; test \"$live\" = \"$want\"", timeout="10s")]
+deploy env:enum("staging", "production")="staging" version="1.4.0": && announce || diagnose
+    @echo {{quote(version)}} > live-{{env}}.txt
+
+[private]
+announce:
+    @echo "announce: the new version is live"
+
+[private]
+diagnose:
+    @echo "diagnose: $RUNE_FAILED_TASK failed in its $RUNE_FAILED_PHASE with exit $RUNE_FAILED_EXIT_CODE"

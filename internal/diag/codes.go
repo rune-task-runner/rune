@@ -69,6 +69,10 @@ const (
 	// parameter named base or dryRun, or a tool name another tool already
 	// has (spec 065).
 	CodeInvalidAffected = "RUNE2025"
+	// Invalid [verify]: a blank command, an unknown or repeated argument, a
+	// timeout out of range, a second attribute on the task, or [verify] on a
+	// [service] or [plan] task (spec 066).
+	CodeInvalidVerify = "RUNE2026"
 
 	// Project diagnostics (RUNE3xxx) — always error severity.
 	CodeUnresolvedImport   = "RUNE3001"

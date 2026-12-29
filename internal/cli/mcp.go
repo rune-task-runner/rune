@@ -472,6 +472,7 @@ func (a *mcpAdapter) callWith(ctx context.Context, name string, args map[string]
 		FixSuggestion: capAgentText(fixBuf.String()),
 		Output:        output,
 		Problems:      eng.problems.reports(),
+		Verifications: eng.verifications.list(),
 	}
 	if t.AgentSummary() && code != ExitSuccess {
 		res.Failure = failureFacts(cancelled, t, runErr, a.root, a.maskText)
@@ -527,6 +528,8 @@ func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options,
 		audit:      rec,
 		receipts:   a.callRecorder(rec),
 		problems:   newProblemRuns(a.root, a.maskSet, a.reachTasks(t)),
+
+		verifications: &verificationLog{},
 	}
 }
 

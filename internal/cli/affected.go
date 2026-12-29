@@ -179,7 +179,7 @@ type candidate struct {
 }
 
 // affectedCandidates expands the named invocations: a group, a task with
-// dependencies and no body, hook or [confirm], gives way to its
+// dependencies and no body, hook, [confirm] or [verify], gives way to its
 // dependencies, recursively, with the arguments it passes them. Each
 // invocation is a candidate once, at its first place (spec 065 R8).
 func (e *engine) affectedCandidates(invs []scheduler.Invocation) ([]candidate, error) {
@@ -223,11 +223,12 @@ func (e *engine) affectedCandidates(invs []scheduler.Invocation) ([]candidate, e
 }
 
 // isGroup reports whether a task only names other tasks: it has
-// dependencies and no body, hook or [confirm] (a bodyless [confirm] task
-// asks its question at its turn in a run).
+// dependencies and no body, hook, [confirm] or [verify] (a bodyless
+// [confirm] task asks its question at its turn in a run, and a bodyless
+// [verify] task checks what its dependencies did).
 func isGroup(t *ast.Task) bool {
 	return len(t.Deps) > 0 && len(t.Body) == 0 && len(t.PostHooks) == 0 && len(t.FailHooks) == 0 &&
-		t.Attr(ast.AttrConfirm) == nil
+		t.Attr(ast.AttrConfirm) == nil && t.Attr(ast.AttrVerify) == nil
 }
 
 // affectedClosure lists the keys of the invocations a run of inv includes,
@@ -586,7 +587,7 @@ func (e *engine) confinedGo(ctx context.Context, task *ast.Task, dir string, env
 		Kind: jobShell, Task: task.Name, Dir: resolved, Env: env, Quiet: true,
 		Lines: []shell.Line{{Text: strings.Join(words, " "), NoEcho: true}},
 	}
-	return e.launchConfined(ctx, task, job, stdout, stderr)
+	return e.launchConfined(ctx, task, job, nil, stdout, stderr)
 }
 
 // goError is a failed query, with what go said.

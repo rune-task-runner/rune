@@ -11,7 +11,7 @@ import (
 )
 
 // CheckQuoting reports RUNE2017 for each interpolation that puts a string or
-// path parameter into a shell body outside quote() and quote_each() (spec 030
+// path parameter into a shell body or the check of [verify] outside quote() and quote_each() (spec 030
 // FR-012). Like CheckDocumentation, it is separate from Analyze: the warning
 // belongs to `rune analyze` and the editor, never to a task run.
 func CheckQuoting(f *ast.File) diag.List {
@@ -22,10 +22,19 @@ func CheckQuoting(f *ast.File) diag.List {
 	shell := shellElems(f)
 	for _, t := range f.Tasks {
 		warned := paramsToWarn(t)
-		if len(warned) == 0 || !isShellBody(t, shell) {
+		if len(warned) == 0 {
 			continue
 		}
-		for _, bl := range t.Body {
+		var lines []*ast.BodyLine
+		if isShellBody(t, shell) {
+			lines = t.Body
+		}
+		// The check of [verify] runs in the file's shell, whatever runs the
+		// body (spec 066).
+		if check := verifyLine(t); check != nil && isShellBody(&ast.Task{}, shell) {
+			lines = append(slices.Clip(lines), check)
+		}
+		for _, bl := range lines {
 			for _, seg := range extractInterps(bl.Raw, bl.Sp) {
 				expr, pdiags := parseFragment(seg.text, seg.span)
 				if pdiags.HasErrors() {

@@ -14,6 +14,9 @@
 // failing hooks warn via Engine.Warnf instead of being silent — a silent
 // skip would hide why no diagnosis appeared.
 //
+// The check of a [verify] task is a part of Engine.Execute (spec 066): it runs
+// after the body and before the post-hooks, and its failure is the task's.
+//
 // RunOnly runs one invocation's body and failure hooks alone, for a CI job
 // whose prerequisites ran in other jobs (spec 059).
 package scheduler
@@ -62,6 +65,7 @@ type Engine interface {
 type Failure struct {
 	TaskName string // user-visible (namespaced) name of the failed task
 	ExitCode int    // the code the run exits with for this failure
+	Err      error  // what Execute returned, from which the engine tells the phase (spec 066)
 }
 
 // Invocation is a task plus its resolved parameters (a scheduler root).
@@ -191,7 +195,7 @@ func (s *state) runFailHooks(task *ast.Task, params eval.Args, bodyErr error, ch
 	if len(task.FailHooks) == 0 || errors.Is(bodyErr, context.Canceled) || errors.Is(bodyErr, ErrBodyNotRun) {
 		return
 	}
-	f := Failure{TaskName: task.Name, ExitCode: s.engine.ExitCode(bodyErr)}
+	f := Failure{TaskName: task.Name, ExitCode: s.engine.ExitCode(bodyErr), Err: bodyErr}
 	for _, hook := range task.FailHooks {
 		target, hookParams, err := s.engine.ResolveDep(task, params, hook)
 		if err != nil {

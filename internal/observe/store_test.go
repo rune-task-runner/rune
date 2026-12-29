@@ -294,6 +294,7 @@ func TestStoreConcurrentAppends(t *testing.T) {
 	for w := range 8 {
 		wg.Go(func() {
 			own := OpenStore(s.base, s.root)
+			own.now = s.now
 			own.lockWait = 30 * time.Second
 			for i := range 200 {
 				if err := own.Append(testRecord(fmt.Sprintf("w%d-%d", w, i), testNow)); err != nil {

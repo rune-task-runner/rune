@@ -148,10 +148,11 @@ diagnose:
 ```
 
 Clause order is fixed: dependencies, then `&&`, then `||`. Failure hooks fire only when
-the task's **own body** fails (a failing dependency fires its own hooks instead), never
+the task's **own body** or its [`[verify]`](how-to/verify.md) check fails (a failing dependency fires its own hooks instead), never
 change the exit code, and never chain — a hook's own `||` hooks are ignored while it
 runs as a hook. The hook body sees the failed task's name and exit code in
-`RUNE_FAILED_TASK` and `RUNE_FAILED_EXIT_CODE`. On the CLI the hook's output streams
+`RUNE_FAILED_TASK` and `RUNE_FAILED_EXIT_CODE`, and in `RUNE_FAILED_PHASE` whether the `body`
+or the `verification` failed. On the CLI the hook's output streams
 under a `diagnosing:` header; over MCP it reaches the agent as a *fix suggestion*
 section in the same tool response as the failure (masked and size-capped) — see
 [mcp.md](mcp.md). Cancelling with Ctrl-C aborts everything, hooks included.
@@ -374,6 +375,7 @@ Attributes sit on their own line(s) above a task in `[...]`:
 [service(ready="http://localhost:3000/health")]  # agents start, check, read and stop it as a service
 [reuse]                         # with --reuse-key, a trusted receipt may stand in for the run
 [affected("go", packages="pkgs")]  # rune affected runs only the Go packages a change reaches
+[verify("test -x dist/app")]    # a command that must pass after the body did
 [plan(file="tfplan", summary="tfplan.txt")]  # the task makes a plan, which Rune stores
 [applies("plan")]               # runs only with the approved plan of the named task, once
 [script("/usr/bin/env python3")]  # run the whole body as a script under this interpreter
@@ -501,6 +503,21 @@ must not be another tool's; each is a static error (`RUNE2025`).
 [cache(inputs=["**/*.go", "**/testdata/**", "go.mod", "go.sum"])]
 test pkgs:raw="./...":
     go test {{pkgs}}
+```
+
+`[verify("COMMAND")]` is a shell command that must exit 0 after the body did, for the task to
+succeed. It sees the task's parameters, environment and directory, runs once within `timeout`
+(a duration from `1s` to `10m`, `1m` when absent), and runs when the body was cached too. When
+it fails, the `&&` hooks do not run, the `||` hooks do, nothing is cached, and nothing the body
+did is undone. A blank command, an unknown or repeated argument, a second `[verify]`, and
+`[verify]` on a `[service]` or `[plan]` task are each a static error (`RUNE2026`). See
+[Check a task's result](how-to/verify.md).
+
+```rune
+# Deploy the service.
+[verify("curl -sf --max-time 5 https://{{env}}.example.com/health", timeout="30s")]
+deploy env:enum("staging", "production"):
+    ./scripts/deploy.sh {{env}}
 ```
 
 `[context]` marks at most one task as the project's **context hook**: Rune runs it

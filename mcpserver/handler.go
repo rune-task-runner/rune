@@ -327,6 +327,9 @@ func renderText(r Result) string {
 		b.WriteByte('\n')
 	}
 	fmt.Fprintf(&b, "[exit %d]", r.ExitCode)
+	if len(r.Verifications) > 0 {
+		b.WriteString("\n" + renderVerifications(r.Verifications))
+	}
 	if r.Failure != nil {
 		b.WriteString("\n" + renderSummary(*r.Failure))
 	}

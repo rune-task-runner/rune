@@ -22,6 +22,9 @@ const (
 	FailureScript    = "script"
 	FailureError     = "error"
 	FailureUnknown   = "unknown"
+	// FailureVerification is a failed [verify] check of a task whose body
+	// succeeded or was cached (spec 066).
+	FailureVerification = "verification"
 )
 
 // FailureSummary is what Rune observed about a failed call (spec 057). The
@@ -67,14 +70,14 @@ const (
 // lines of r's streams, which must already be capped.
 func completeSummary(f FailureSummary, r Result) FailureSummary {
 	switch f.Kind {
-	case FailureStep, FailureScript, FailureError, FailureCancelled, FailureUnknown:
+	case FailureStep, FailureScript, FailureError, FailureCancelled, FailureUnknown, FailureVerification:
 	default:
 		f.Kind = FailureUnknown
 	}
 	if f.Kind != FailureStep && f.Kind != FailureScript {
 		f.File, f.Line = "", 0
 	}
-	if f.Kind != FailureStep {
+	if f.Kind != FailureStep && f.Kind != FailureVerification {
 		f.Command = ""
 	}
 	switch f.Kind {
@@ -161,6 +164,8 @@ func renderSummary(f FailureSummary) string {
 		b.WriteString("step: " + f.File + ":" + strconv.Itoa(f.Line) + ": " + f.Command + "\n")
 	case FailureScript:
 		b.WriteString("step: " + f.File + ":" + strconv.Itoa(f.Line) + ": the task's script\n")
+	case FailureVerification:
+		b.WriteString("step: the task's check: " + f.Command + "\n")
 	case FailureError:
 		b.WriteString("step: none, the run stopped before a body line failed\n")
 	}

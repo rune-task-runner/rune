@@ -105,9 +105,11 @@ a near match. The body is skipped only when Rune decides so, as on your machine:
 fingerprint matches and every declared output is there. The job then logs `cached: build`.
 An entry is saved only after the body succeeded.
 
-To make CI run a task every time, leave `[cache]` off it. Add the files that pin your
-toolchain, such as `go.mod`, `package-lock.json` or `.python-version`, to `inputs` so a
-toolchain change is a new key.
+To make CI run a task every time, leave `[cache]` off it. A [`[verify]`](verify.md) check still
+runs after a restored entry; when it fails, the entry stays and a re-run restores it again.
+
+Add the files that pin your toolchain, such as `go.mod`, `package-lock.json` or
+`.python-version`, to `inputs` so a toolchain change is a new key.
 
 GitHub limits the total size of a repository's caches and evicts entries, and a pull request
 can read the caches of its base branch while what it saves stays with the pull request; see

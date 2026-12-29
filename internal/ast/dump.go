@@ -106,7 +106,7 @@ func dumpAttr(b *strings.Builder, a *Attribute) {
 		fmt.Fprintf(b, "    Attr %s(%s, %s)\n", a.Kind, strconv.Quote(a.Str), strconv.Quote(a.Str2))
 	case AttrAgentAllow, AttrPlan, AttrAgentOutput, AttrService:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatAllow(a.Allow))
-	case AttrProblems:
+	case AttrProblems, AttrVerify:
 		fmt.Fprintf(b, "    Attr %s(%s)\n", a.Kind, FormatProblems(a))
 	case AttrAffected:
 		fmt.Fprintf(b, "    Attr %s\n", strings.Trim(FormatAffected(a), "[]"))
@@ -212,8 +212,8 @@ func FormatAllow(preds []*AllowPredicate) string {
 	return strings.Join(parts, ", ")
 }
 
-// FormatProblems renders the arguments of [problems] in canonical source
-// form: the adapter, then each named argument in source order.
+// FormatProblems renders the arguments of [problems] and [verify] in
+// canonical source form: the positional string, then each named argument in source order.
 func FormatProblems(a *Attribute) string {
 	if len(a.Allow) == 0 {
 		return quoteLiteral(a.Str)

@@ -227,7 +227,7 @@ func TestRunConfinedCancelError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	eng, _ := bodyEngine(a, ctx, a.root)
-	err := eng.runBody(a.tasks["wait"], eval.Args{})
+	err := eng.runBody(a.tasks["wait"], eval.Args{}, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error = %v, want the deadline", err)
 	}
@@ -239,7 +239,7 @@ func TestRunConfinedCancelledBeforeStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	eng, _ := bodyEngine(a, ctx, a.root)
-	err := eng.runBody(a.tasks["build"], eval.Args{})
+	err := eng.runBody(a.tasks["build"], eval.Args{}, nil)
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, scheduler.ErrBodyNotRun) || err.Error() != context.Canceled.Error() {
 		t.Errorf("error = %v", err)
 	}
@@ -264,7 +264,7 @@ func bodyEngine(a *mcpAdapter, ctx context.Context, workDir string) (*engine, *l
 func TestRunConfinedDirOutside(t *testing.T) {
 	a, stub := confinedAdapter(t, "build:\n    @echo hi\n")
 	eng, stderr := bodyEngine(a, context.Background(), "/")
-	err := eng.runBody(a.tasks["build"], eval.Args{})
+	err := eng.runBody(a.tasks["build"], eval.Args{}, nil)
 	if !errors.Is(err, scheduler.ErrBodyNotRun) {
 		t.Fatalf("error = %v", err)
 	}

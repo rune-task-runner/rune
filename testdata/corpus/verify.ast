@@ -1,0 +1,12 @@
+File
+  Task deploy
+    doc: "The verify attribute (spec 066): a command that must pass after the body did."
+    Attr network
+    Attr verify("curl -sf --max-time 5 \"https://{{env}}.example.com/health\"", timeout="30s")
+    Param env required :enum("staging","prod")
+    Body
+      @"./scripts/deploy.sh {{env}}"
+  Task build
+    Attr verify("test -x bin/app")
+    Body
+      @"go build -o bin/app ."

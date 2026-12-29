@@ -51,6 +51,7 @@ Each isolates one feature so you can see exactly how it works.
 | [plan-apply-opentofu](plan-apply-opentofu/README.md) | Applying only the plan a person approved, with `[plan]` and `[applies]`. Needs opentofu. |
 | [plan-apply-terraform](plan-apply-terraform/README.md) | The same with Terraform. Needs terraform. |
 | [affected-go](affected-go/README.md) | Running only the Go packages a change reaches, with `rune affected`. Needs go. |
+| [verify](verify/README.md) | A check that must pass after the body did, with `[verify]`. |
 | [dev-server](dev-server/README.md) | A server an agent starts, checks, reads and stops over MCP, with `[service]`. Needs go to run the server. |
 
 ## How to run any example

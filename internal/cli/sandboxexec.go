@@ -369,9 +369,10 @@ func resolvConf(resolve func(string) (string, error)) string {
 	return real
 }
 
-// runConfined runs one body in a worker inside a sandbox. It is what
-// runExecutor is for a body that runs in the server.
-func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
+// runConfined runs one body, or the check of [verify], in a worker inside
+// the task's sandbox. It is what runExecutor is for a body that runs in the
+// server.
+func (e *engine) runConfined(ctx context.Context, task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, dirs *bodyDirs, stdout, stderr io.Writer) error {
 	sb := e.sandbox
 	resolved := sandbox.Resolve(dir)
 	if !sandbox.Within(sb.workspace, resolved) {
@@ -385,8 +386,8 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 		job.Lines = lines
 	case rt.KindInterp:
 		job.Kind, job.Script, job.Command = jobInterp, joinBody(lines), sel.Command
-		if len(task.Body) > 0 {
-			job.Span = task.Body[0].Sp
+		if len(lines) > 0 {
+			job.Span = lines[0].Span
 		}
 	case rt.KindAgent:
 		// An agent task reached by an agent's call opens no endpoint and
@@ -395,14 +396,47 @@ func (e *engine) runConfined(task *ast.Task, sel rt.Selection, lines []shell.Lin
 	default:
 		return &UsageError{Err: errorf("executor %q is not supported yet", sel.Display)}
 	}
-	return e.launchConfined(e.ctx, task, job, stdout, stderr)
+	return e.launchConfined(ctx, task, job, dirs, stdout, stderr)
+}
+
+// bodyDirs are the private directories that a body and its [verify] check
+// share, so that the check finds what the body left in /tmp (spec 066). They
+// are made for the first of the two that runs.
+type bodyDirs struct {
+	tmp, cache string
+	release    func()
+}
+
+// get is privateDirs for a worker of d's task. The cleanup of a shared
+// directory is left to end.
+func (d *bodyDirs) get(s *sandboxState) (tmp, cache string, cleanup func(), err error) {
+	if d == nil {
+		return s.privateDirs()
+	}
+	if d.release == nil {
+		tmp, cache, release, err := s.privateDirs()
+		if err != nil {
+			return "", "", release, err
+		}
+		d.tmp, d.cache, d.release = tmp, cache, release
+	}
+	return d.tmp, d.cache, func() {}, nil
+}
+
+// end removes the temporary directory, when one was made.
+func (d *bodyDirs) end() {
+	if d != nil && d.release != nil {
+		d.release()
+		d.release = nil
+	}
 }
 
 // launchConfined runs job in a worker inside the task's sandbox, for as
-// long as ctx lasts.
-func (e *engine) launchConfined(ctx context.Context, task *ast.Task, job sandboxJob, stdout, stderr io.Writer) error {
+// long as ctx lasts. dirs, when set, are private directories that outlive the
+// job; without them it gets its own.
+func (e *engine) launchConfined(ctx context.Context, task *ast.Task, job sandboxJob, dirs *bodyDirs, stdout, stderr io.Writer) error {
 	sb := e.sandbox
-	tmp, cache, cleanup, err := sb.state.privateDirs()
+	tmp, cache, cleanup, err := dirs.get(sb.state)
 	if err != nil {
 		return &sandboxStartError{task: task.Name, detail: err.Error()}
 	}

@@ -68,6 +68,7 @@ type Receipt struct {
 	ExitCode          *int            `json:"exitCode,omitempty"`
 	Service           *Service        `json:"service,omitempty"`
 	Selection         *Selection      `json:"selection,omitempty"`
+	Verification      *Verification   `json:"verification,omitempty"`
 	StartedAt         time.Time       `json:"startedAt"`
 	FinishedAt        time.Time       `json:"finishedAt"`
 	DurationMs        int64           `json:"durationMs"`
@@ -91,6 +92,13 @@ type Selection struct {
 	Reasons  []string      `json:"reasons"`
 	Packages []string      `json:"packages,omitempty"`
 	Scope    []string      `json:"scope,omitempty"`
+}
+
+// Verification is how the [verify] check of the run ended (spec 066). Absent
+// when the task has none, and when it did not run or was cancelled.
+type Verification struct {
+	Outcome  string `json:"outcome"` // passed, failed, timed-out or error
+	ExitCode *int   `json:"exitCode,omitempty"`
 }
 
 // SelectionBase is what the change was measured against: HEAD, or the

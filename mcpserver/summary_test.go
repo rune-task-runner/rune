@@ -34,6 +34,11 @@ func TestRenderSummary(t *testing.T) {
 			"[failure summary - from rune]\ntask: deploy\nstep: none, the run stopped before a body line failed\nreason: environment variable not set: REGION\nlast lines of stderr:\nx",
 		},
 		{
+			"verification",
+			FailureSummary{Kind: FailureVerification, Task: "deploy", FailedTask: "deploy", Command: "curl -sf x", Reason: "exit status 22"},
+			"[failure summary - from rune]\ntask: deploy\nfailed task: deploy\nstep: the task's check: curl -sf x\nreason: exit status 22",
+		},
+		{
 			"cancelled",
 			FailureSummary{Kind: FailureCancelled, Task: "test", FailedTask: "test", Reason: cancelledReason},
 			"[failure summary - from rune]\ntask: test\nfailed task: test\nreason: the call was cancelled",
@@ -206,5 +211,13 @@ func TestCapResultSummary(t *testing.T) {
 	}
 	if got.ExitCode != 1 {
 		t.Errorf("exit = %d", got.ExitCode)
+	}
+}
+
+// A summary of a failed check keeps the command, which has no line.
+func TestCompleteSummaryKeepsTheCheck(t *testing.T) {
+	f := completeSummary(FailureSummary{Kind: FailureVerification, Task: "t", FailedTask: "t", Command: "test -f x", Reason: "exit status 1"}, Result{ExitCode: 1})
+	if f.Kind != FailureVerification || f.Command != "test -f x" || f.FailedTask != "t" {
+		t.Errorf("summary = %+v", f)
 	}
 }

@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"strings"
+	"syscall"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
@@ -40,6 +42,9 @@ type Options struct {
 	// it never causes a suppressed line to appear, and must add only zero-width
 	// styling without altering the line's text.
 	EchoStyle func(string) string
+	// Run, if non-nil, runs each program the lines start, in place of the
+	// interpreter's own handler. It returns what (*exec.Cmd).Run would.
+	Run func(context.Context, *exec.Cmd) error
 }
 
 // ExecError reports a body-line failure: the task, the offending line, and the
@@ -84,11 +89,17 @@ func Run(ctx context.Context, taskName string, lines []Line, opts Options) error
 		stderr = os.Stderr
 	}
 
-	runner, err := interp.New(
+	runnerOpts := []interp.RunnerOption{
 		interp.StdIO(opts.Stdin, stdout, stderr),
 		interp.Dir(dir),
 		interp.Env(expand.ListEnviron(env...)),
-	)
+	}
+	if opts.Run != nil {
+		runnerOpts = append(runnerOpts, interp.ExecHandlers(func(interp.ExecHandlerFunc) interp.ExecHandlerFunc {
+			return execHandler(opts.Run)
+		}))
+	}
+	runner, err := interp.New(runnerOpts...)
 	if err != nil {
 		return &ExecError{Task: taskName, Err: err}
 	}
@@ -129,4 +140,54 @@ func Run(ctx context.Context, taskName string, lines []Line, opts Options) error
 		return &ExecError{Task: taskName, Line: ln.Text, Span: ln.Span, Err: rerr}
 	}
 	return nil
+}
+
+// execHandler is interp.DefaultExecHandler with run starting the program and
+// waiting for it.
+func execHandler(run func(context.Context, *exec.Cmd) error) interp.ExecHandlerFunc {
+	return func(ctx context.Context, args []string) error {
+		hc := interp.HandlerCtx(ctx)
+		path, err := interp.LookPathDir(hc.Dir, hc.Env, args[0])
+		if err != nil {
+			fmt.Fprintln(hc.Stderr, err)
+			return interp.ExitStatus(127)
+		}
+		err = run(ctx, &exec.Cmd{
+			Path: path, Args: args, Env: exported(hc.Env), Dir: hc.Dir,
+			Stdin: hc.Stdin, Stdout: hc.Stdout, Stderr: hc.Stderr,
+		})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		var exit *exec.ExitError
+		var start *exec.Error
+		switch {
+		case errors.As(err, &exit):
+			if ws, ok := exit.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+				return interp.ExitStatus(128 + int(ws.Signal()))
+			}
+			return interp.ExitStatus(exit.ExitCode())
+		case errors.As(err, &start):
+			fmt.Fprintln(hc.Stderr, err)
+			return interp.ExitStatus(127)
+		}
+		return err
+	}
+}
+
+// exported lists the exported variables of env. A name can come twice, the
+// later one in force, which may be unset.
+func exported(env expand.Environ) []string {
+	vars := map[string]string{}
+	for name, v := range env.Each {
+		delete(vars, name)
+		if v.IsSet() && v.Exported && v.Kind == expand.String {
+			vars[name] = v.String()
+		}
+	}
+	list := make([]string, 0, len(vars))
+	for name, value := range vars {
+		list = append(list, name+"="+value)
+	}
+	return list
 }

@@ -293,6 +293,8 @@ type receiptRun struct {
 	// inputsErr is set when the cache could not list the declared inputs,
 	// so whether git ignores one cannot be told.
 	inputsErr bool
+	// verification is how the [verify] check ended, when it did.
+	verification *receipt.Verification
 }
 
 // inputsUnknown marks a run whose declared inputs the cache could not list.
@@ -424,6 +426,7 @@ func (e *engine) writeRunReceipt(ctx context.Context, r *receiptRun, runErr erro
 	if sel := e.selected[receiptKey(r.task, r.params)]; sel != nil && r.role == receipt.RoleTask {
 		rc.Selection = maskSelection(*sel, mask)
 	}
+	rc.Verification = r.verification
 	if r.related.Dependencies != nil || r.related.Follows != "" || r.related.FailureOf != "" || r.related.Reuses != "" {
 		related := r.related
 		rc.Related = &related
@@ -592,7 +595,8 @@ func (e *engine) maskFunc() func(string) string {
 // receiptStatus is the status and exit code of a run (research R2). The
 // exit code is the one Rune exits with for that error, so a receipt never
 // disagrees with what the caller saw. observed is false when a snapshot or a
-// digest failed; a passed or failed run is then incomplete.
+// digest failed; a passed or failed run is then incomplete. A cached run with
+// an error is one whose [verify] check failed.
 func receiptStatus(ctx context.Context, err error, cached, started bool, exitCode func(error) int, observed bool) (string, *int) {
 	var status string
 	var code *int
@@ -606,7 +610,7 @@ func receiptStatus(ctx context.Context, err error, cached, started bool, exitCod
 			code = new(CodeFor(&Interrupted{Err: err}))
 		}
 		return receipt.StatusInterrupted, code
-	case errors.Is(err, scheduler.ErrBodyNotRun) || !started:
+	case errors.Is(err, scheduler.ErrBodyNotRun) || !started && !cached:
 		return receipt.StatusRefused, nil
 	default:
 		status, code = receipt.StatusFailed, new(exitCode(err))

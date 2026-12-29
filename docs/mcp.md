@@ -208,6 +208,7 @@ result of every task run carries the same information as `structuredContent`:
 | `fixSuggestion` | string | Output of the task's `||` [failure hooks](#fix-suggestions-on-failure). Present only when a failed run produced one. |
 | `output` | object | What a task with [`[agent-output]`](#short-results-for-noisy-tasks) kept of each stream. Present only for such a task. |
 | `failureSummary` | object | The [failure summary](#the-failure-summary) of a failed call of a task with `[agent-summary]`. Present only then. |
+| `verifications` | array | How each [checked task](#checked-tasks) of the call went. Present only when a task with `[verify]` ran. |
 
 - The text is unchanged, so a client that ignores structured content sees what it always
   saw. The fields are the strings the text is made of: `stdout`, then `stderr`, then the
@@ -490,7 +491,7 @@ the golden files may be out of date: re-run with -update
 The summary is built by Rune from what it observed, with no model and no network. It names
 the task that was called and the task whose body failed when Rune knows it. The `step:` line
 gives the Runefile line and the command of a body line that failed, says that a `[script]`
-body failed, or says that the run stopped before a body line failed (an environment variable
+body failed, names the command of a failed [check](#checked-tasks), or says that the run stopped before a body line failed (an environment variable
 that `env()` reads and that is not set, for example). The `reason:` line is the exit status,
 Rune's message for the error, `the call was cancelled`, or
 `not known, Rune has only the exit status` when that is all Rune has. It never guesses a
@@ -509,7 +510,7 @@ Two optional objects join the [structured result](#structured-results):
 | Field | Present | Holds |
 |---|---|---|
 | `output` | when the called task has `[agent-output]` | `head`, `tail`, and for each of `stdout` and `stderr` the `lines` and `bytes` the stream had and the `keptLines` and `keptBytes` in the result |
-| `failureSummary` | when the text has a summary section | `kind` (`step`, `script`, `error`, `cancelled` or `unknown`), `task`, `failedTask`, `file`, `line`, `command`, `reason`, `fixSuggestion` (a boolean), `stdoutTail`, `stderrTail` |
+| `failureSummary` | when the text has a summary section | `kind` (`step`, `script`, `error`, `cancelled`, `unknown` or `verification`), `task`, `failedTask`, `file`, `line`, `command`, `reason`, `fixSuggestion` (a boolean), `stdoutTail`, `stderrTail` |
 
 The `stdout` and `stderr` fields are the kept streams, omission lines included, and every
 count and fact in the two objects is the one the text shows. The [audit log](#the-audit-log)
@@ -658,6 +659,45 @@ a file 256, a code 64, a package or a test 256, a warning 256 (5 per report) and
 2 KiB, and a result keeps 20 reports. A report that lost anything to a bound, or met output it could not read, has
 `complete: false` and a warning that says why. The [audit log](#the-audit-log) records no
 problem.
+
+## Checked tasks
+
+`[verify("COMMAND")]` gives a task a check that must pass after its body did
+([Check a task's result](how-to/verify.md)). A deployment that ran and is not healthy must not
+look like one that did not run, so the result of a call says how each checked task went, on a
+line of its own after the exit line:
+
+```text
+[exit 22]
+[verification - from rune]
+deploy: failed with exit 22 (body exit 0)
+```
+
+| Line | `outcome` | Meaning |
+|---|---|---|
+| `T: passed (body exit 0)` | `passed` | The body and the check succeeded. |
+| `T: failed with exit N (body exit 0)` | `failed` | The body ran, and the check exited *N*. |
+| `T: timed out after 30s (body exit 0)` | `timed-out` | The body ran, and the check passed its limit. |
+| `T: could not run (body exit 0)` | `error` | The body ran, and the check did not start. |
+| `T: not run (body exit N)` | `not-run` | The body failed, so there was nothing to check. |
+
+`(body cached)` stands in for the body's exit when the body was skipped as cached. The
+structured result has the same facts in `verifications`:
+
+```json
+"verifications": [
+  {"task": "deploy", "bodyExitCode": 0, "outcome": "failed", "exitCode": 22}
+]
+```
+
+`bodyCached` is `true` in place of `bodyExitCode` for a cached body, and `timeout` is the limit
+that passed. The list holds the tasks in the order they ended, dependencies included. A check
+that did not pass makes the call an error like any failed task, and Rune undoes nothing the body
+did: an agent should look at what is there before it runs the task again.
+
+The check runs under the rules of the task's body: the same `[agent-allow]` policy and approval,
+masking, output limit and [sandbox](#the-sandbox), with a network only when the task has
+`[network]`. [`[problems]`](#problems-from-task-output) reads the body's output, not the check's.
 
 ## Service tasks
 
@@ -1835,7 +1875,8 @@ starts `rune` stays in its own sandbox: an inner `[network]` task gains nothing.
 
 - The project: the directory of the Runefile, with symbolic links resolved.
 - `/tmp`: a directory of the body's own, new for each body and removed when the body
-  ends. `TMPDIR` names it.
+  ends. `TMPDIR` names it. The check of a [`[verify]` task](#checked-tasks) has the one of its
+  body.
 - A cache directory of the project's own that stays between calls. `XDG_CACHE_HOME` names
   it. It lives under your cache directory, in `rune/sandbox/`, outside the project.
 

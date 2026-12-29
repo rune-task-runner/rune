@@ -24,6 +24,8 @@ type Options struct {
 	Stderr io.Writer
 	Dir    string
 	Env    []string
+	// Run, if non-nil, runs the interpreter in place of (*exec.Cmd).Run.
+	Run func(context.Context, *exec.Cmd) error
 }
 
 // MissingInterpreterError reports that the configured interpreter is not on PATH.
@@ -91,7 +93,11 @@ func Run(ctx context.Context, taskName, script string, command []string, span to
 	cmd.Stdout = opts.Stdout
 	cmd.Stderr = opts.Stderr
 
-	if err := cmd.Run(); err != nil {
+	run := opts.Run
+	if run == nil {
+		run = func(_ context.Context, cmd *exec.Cmd) error { return cmd.Run() }
+	}
+	if err := run(ctx, cmd); err != nil {
 		// On cancellation CommandContext kills the child and Wait reports the
 		// kill as an ExitError, so the context must be checked first or a
 		// Ctrl-C'd body would look like a failed one.

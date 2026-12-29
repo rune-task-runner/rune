@@ -73,3 +73,18 @@ func TestRunCancelledReturnsContextError(t *testing.T) {
 		t.Errorf("err = %v, want no ExecError for a cancelled body", err)
 	}
 }
+
+// Spec 066 research R5: Options.Run starts the interpreter when it is set.
+func TestRunOption(t *testing.T) {
+	var out bytes.Buffer
+	ran := 0
+	run := func(_ context.Context, cmd *exec.Cmd) error {
+		ran++
+		return cmd.Run()
+	}
+	err := Run(t.Context(), "t", "echo hi\nexit 3\n", []string{"sh"}, token.Span{}, Options{Stdout: &out, Run: run})
+	var ee *ExecError
+	if !errors.As(err, &ee) || ee.Code != 3 || ran != 1 || out.String() != "hi\n" {
+		t.Errorf("err = %v, ran %d times, stdout %q", err, ran, out.String())
+	}
+}

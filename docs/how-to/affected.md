@@ -30,7 +30,7 @@ no fetch. A base that is only on a remote must be fetched first.
 ## How a task is selected
 
 The tasks you name are the candidates. A group, a task with dependencies and no body, no
-hooks and no `[confirm]`, stands for its dependencies: each is a candidate of its own, with
+hooks, no `[confirm]` and no `[verify]`, stands for its dependencies: each is a candidate of its own, with
 the arguments the group passes it. So `rune affected test` with `test: web-test api-test`
 can run `web-test` alone.
 
