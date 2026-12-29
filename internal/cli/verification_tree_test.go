@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -48,7 +49,8 @@ func checkHelper(t *testing.T, mode string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fmt.Sprintf("'%s' %s %s", exe, checkHelperArg, mode)
+	// Forward slashes: in the string of [verify] a backslash is an escape.
+	return fmt.Sprintf("'%s' %s %s", filepath.ToSlash(exe), checkHelperArg, mode)
 }
 
 func helperCmd(t *testing.T, mode string) (*exec.Cmd, *bytes.Buffer) {
