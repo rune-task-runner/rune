@@ -406,6 +406,10 @@ type engine struct {
 	// is never parsed.
 	problems *problemRuns
 
+	// verifications, when set (MCP path), collects how the [verify] tasks of
+	// the call went (spec 066). Nil on the CLI path.
+	verifications *verificationLog
+
 	// service, when set, is the service this run starts (spec 064): its
 	// body launches a worker and returns once the service is ready. Nil on
 	// the command line, where a service runs in the foreground.
@@ -606,20 +610,42 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 		}
 		// Dry-run notices are meta: dim the whole line (plain when color is off).
 		fmt.Fprintf(e.opts.Stderr, "%s\n", e.theme.Muted.Render(fmt.Sprintf("%s: %s", label, task.Name)))
+		if task.Verify() != nil {
+			fmt.Fprintf(e.opts.Stderr, "%s\n", e.theme.Muted.Render("would verify: "+task.Name))
+		}
 		return nil
 	}
 
+	// Resolved with the body's text and before the body runs, so that a check
+	// that cannot be resolved does not leave a finished deployment behind.
+	check, err := e.prepareCheck(task, params)
+	if err != nil {
+		return err
+	}
+	defer check.sandboxDirs().end()
+
 	if cacheAttr != nil {
 		spec := e.cacheSpec(task, params, cacheAttr)
+		// A cached or reused body is checked too: what the check looks at can
+		// change without the inputs (spec 066).
+		verify := func(cached bool) error {
+			err := e.runCheck(check, run, cached)
+			// The record of an earlier run no longer describes what the body
+			// left. A cancelled check of a cached body says nothing.
+			if err != nil && (!cached || e.ctx.Err() == nil) {
+				e.forgetCached(task, spec)
+			}
+			return err
+		}
 		d, derr := cache.Decide(spec)
 		if derr == nil && d.Skip {
 			e.cachedHit(run, d.Receipt, d.InputFiles)
 			// Cache-hit notice is dimmed so real output stands out (FR-014).
 			fmt.Fprintf(e.opts.Stderr, "%s\n", e.theme.Muted.Render(fmt.Sprintf("cached: %s", task.Name)))
-			return nil
+			return verify(true)
 		}
 		if e.tryReuse(task, params, run, d.InputFiles, derr) {
-			return nil
+			return verify(true)
 		}
 		// "running" is an active status label (FR-014).
 		fmt.Fprintf(e.opts.Stderr, "%s: %s\n", e.theme.Success.Render("running"), task.Name)
@@ -627,7 +653,11 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 		if derr != nil {
 			run.inputsUnknown()
 		}
-		if err := e.runBody(task, params); err != nil {
+		if err := e.runBody(task, params, check.sandboxDirs()); err != nil {
+			e.bodyFailed(check, err)
+			return err
+		}
+		if err := verify(false); err != nil {
 			return err
 		}
 		if derr == nil {
@@ -639,10 +669,14 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 	}
 
 	if e.tryReuse(task, params, run, nil, nil) {
-		return nil
+		return e.runCheck(check, run, true)
 	}
 	e.bodyStarting(run, nil)
-	return e.runBody(task, params)
+	if err := e.runBody(task, params, check.sandboxDirs()); err != nil {
+		e.bodyFailed(check, err)
+		return err
+	}
+	return e.runCheck(check, run, false)
 }
 
 // ExecuteFailHook runs a || failure-hook body (spec 022). Hooks bypass the
@@ -680,6 +714,11 @@ func (e *engine) executeFailHook(task *ast.Task, params eval.Args, f scheduler.F
 			return f
 		}
 	}
+	check, err := e.prepareCheck(task, params)
+	if err != nil {
+		return err
+	}
+	defer check.sandboxDirs().end()
 	// "diagnosing" is an active status label like "running:" (label styled,
 	// name plain) so the post-mortem is visible at the point of failure.
 	fmt.Fprintf(e.opts.Stderr, "%s: %s\n", e.theme.Warning.Render("diagnosing"), task.Name)
@@ -691,9 +730,31 @@ func (e *engine) executeFailHook(task *ast.Task, params eval.Args, f scheduler.F
 	failEnv := []string{
 		"RUNE_FAILED_TASK=" + f.TaskName,
 		fmt.Sprintf("RUNE_FAILED_EXIT_CODE=%d", f.ExitCode),
+		"RUNE_FAILED_PHASE=" + failedPhase(f.Err),
 	}
 	e.bodyStarting(run, nil)
-	return e.runBodyTo(task, params, stdout, failEnv)
+	if err := e.runBodyTo(task, params, stdout, failEnv, check.sandboxDirs()); err != nil {
+		e.bodyFailed(check, err)
+		return err
+	}
+	if check != nil {
+		check.hook, check.stdout, check.extraEnv = true, stdout, failEnv
+	}
+	err = e.runCheck(check, run, false)
+	// A hook reads and writes no record, but one of an earlier run no longer
+	// describes what this body left.
+	if attr := task.Attr(ast.AttrCache); err != nil && attr != nil {
+		e.forgetCached(task, e.cacheSpec(task, params, attr))
+	}
+	return err
+}
+
+// forgetCached removes the cache record of a task whose check failed, so
+// that its next run runs the body.
+func (e *engine) forgetCached(task *ast.Task, spec cache.Spec) {
+	if err := cache.Forget(spec); err != nil {
+		e.Warnf("failed to remove the cache record of %s: %v", task.Name, err)
+	}
 }
 
 // bodyNotRunError wraps a pre-body failure so the scheduler can recognize it
@@ -711,16 +772,16 @@ func (e *engine) Warnf(format string, args ...any) {
 }
 
 // runBody interpolates and runs a task body via the selected executor.
-func (e *engine) runBody(task *ast.Task, params eval.Args) error {
-	return e.runBodyTo(task, params, e.opts.Stdout, nil)
+func (e *engine) runBody(task *ast.Task, params eval.Args, dirs *bodyDirs) error {
+	return e.runBodyTo(task, params, e.opts.Stdout, nil, dirs)
 }
 
 // runBodyTo is runBody with an explicit stdout sink and optional extra
 // environment entries; || failure hooks on the MCP path redirect their body
 // stdout into the fix-suggestion capture, and every hook run appends the
 // failure context (contracts/failure-env.md). extraEnv comes last so it wins
-// over static declarations of the same names.
-func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, extraEnv []string) error {
+// over static declarations of the same names. dirs is launchConfined's.
+func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, extraEnv []string, dirs *bodyDirs) error {
 	ev := eval.New(e.scope.WithArgs(params))
 
 	lines := make([]shell.Line, 0, len(task.Body))
@@ -738,18 +799,7 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	}
 
 	dir := e.taskDir(task)
-	env := e.taskEnv(task)
-	// Last, so that nothing else of these names reaches the body in their
-	// place (spec 051).
-	extraEnv = append(slices.Clip(extraEnv), e.planEnv(task, params)...)
-	if len(extraEnv) > 0 {
-		// A nil env means "inherit the process environment" to the executors;
-		// adding entries must not silently drop that inheritance.
-		if env == nil {
-			env = os.Environ()
-		}
-		env = append(env[:len(env):len(env)], extraEnv...)
-	}
+	env := e.bodyEnv(task, params, extraEnv)
 
 	sel := rt.Select(task, e.settings)
 	stderr := io.Writer(e.opts.Stderr)
@@ -764,7 +814,7 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	}
 	var err error
 	if e.sandbox != nil {
-		err = e.runConfined(task, sel, lines, dir, env, stdout, stderr)
+		err = e.runConfined(e.ctx, task, sel, lines, dir, env, dirs, stdout, stderr)
 		// Before the returns below: a worker that died still printed what
 		// its body wrote, and a body that never started gets no report.
 		finishProblems(err)
@@ -810,6 +860,24 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	return err
 }
 
+// bodyEnv is the environment of the task's body and of its check: the
+// task's, then extraEnv, then the plan it applies.
+func (e *engine) bodyEnv(task *ast.Task, params eval.Args, extraEnv []string) []string {
+	env := e.taskEnv(task)
+	// Last, so that nothing else of these names reaches the body in their
+	// place (spec 051).
+	extraEnv = append(slices.Clip(extraEnv), e.planEnv(task, params)...)
+	if len(extraEnv) > 0 {
+		// A nil env means "inherit the process environment" to the executors;
+		// adding entries must not silently drop that inheritance.
+		if env == nil {
+			env = os.Environ()
+		}
+		env = append(env[:len(env):len(env)], extraEnv...)
+	}
+	return env
+}
+
 // runExecutor runs a body in this process with the executor selected for it.
 func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
 	switch sel.Kind {
@@ -828,8 +896,8 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 	case rt.KindInterp:
 		script := joinBody(lines)
 		var span token.Span
-		if len(task.Body) > 0 {
-			span = task.Body[0].Sp
+		if len(lines) > 0 {
+			span = lines[0].Span
 		}
 		return interp.Run(e.ctx, task.Name, script, sel.Command, span, interp.Options{
 			Stdin:  e.opts.Stdin,

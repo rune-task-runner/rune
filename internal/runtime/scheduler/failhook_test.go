@@ -326,3 +326,18 @@ func TestFailHookBodiesNeverConcurrent(t *testing.T) {
 		t.Errorf("hook bodies overlapped (max concurrency %d, want 1)", maxInHook)
 	}
 }
+
+// Spec 066 FR-016: a hook's context carries the error, from which the engine
+// tells the phase that failed.
+func TestFailHookContextCarriesTheError(t *testing.T) {
+	main := withFailHooks(task("main"), "diagnose")
+	m := newEngine(task("diagnose"), main)
+	m.failOn = "main"
+	m.execErr = errors.New("boom")
+	if err := Run(m, []Invocation{{Task: main}}); err == nil {
+		t.Fatal("no error")
+	}
+	if len(m.failures) != 1 || !errors.Is(m.failures[0].Err, m.execErr) {
+		t.Errorf("failures = %+v", m.failures)
+	}
+}

@@ -36,6 +36,9 @@ run reports the task as cached.
 - **The body is part of the fingerprint.** Editing the task's commands invalidates the cache,
   as it should.
 
+- **A cached task is still checked.** The command of [`[verify]`](verify.md) runs on a cache hit
+  too, and a record is written only after it passed.
+
 ## Next steps
 
 - [Dependencies & post-hooks](dependencies-and-hooks.md) — cached steps still respect order.

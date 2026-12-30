@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 
 	"github.com/rune-task-runner/rune/internal/runtime/interp"
@@ -97,7 +98,11 @@ func CodeFor(err error) int {
 // counts: 0 means no status was recorded (e.g. a shell parse error) and a
 // negative one means the platform reported none, so both fall back to 1 rather
 // than claiming success or leaking -1.
-func bodyExitCode(err error) int {
+func bodyExitCode(err error) int { return cmp.Or(bodyStatus(err), ExitTaskFail) }
+
+// bodyStatus is bodyExitCode without its fallback: 0 when err carries no
+// exit status.
+func bodyStatus(err error) int {
 	var se *shell.ExecError
 	if errors.As(err, &se) && se.Code > 0 {
 		return se.Code
@@ -106,7 +111,7 @@ func bodyExitCode(err error) int {
 	if errors.As(err, &ie) && ie.Code > 0 {
 		return ie.Code
 	}
-	return ExitTaskFail
+	return 0
 }
 
 // usagef builds a UsageError with a formatted message.

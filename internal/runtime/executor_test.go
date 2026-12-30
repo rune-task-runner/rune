@@ -156,3 +156,14 @@ func TestSelectAgent(t *testing.T) {
 		t.Errorf("agent kind = %v", sel.Kind)
 	}
 }
+
+// Spec 066 research R3: a check runs in the shell of the file.
+func TestSelectCheck(t *testing.T) {
+	if got := SelectCheck(config.Settings{}); got.Kind != KindShell {
+		t.Errorf("default = %+v", got)
+	}
+	got := SelectCheck(config.Settings{Shell: []string{"bash", "-eu", "-c"}})
+	if got.Kind != KindInterp || !slices.Equal(got.Command, []string{"bash", "-eu"}) {
+		t.Errorf("set shell = %+v", got)
+	}
+}

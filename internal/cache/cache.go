@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -101,6 +102,15 @@ func Store(spec Spec, hash, createdAt, receipt string) error {
 		return err
 	}
 	return os.WriteFile(RecordPath(spec), data, 0o644)
+}
+
+// Forget removes the record of spec, so that the next run is a miss. No
+// record is not an error.
+func Forget(spec Spec) error {
+	if err := os.Remove(RecordPath(spec)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // OutputFiles lists, relative to root and with forward slashes, what the

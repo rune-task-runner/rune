@@ -24,7 +24,8 @@ diagnose:
     @echo "post-mortem for $RUNE_FAILED_TASK (exit $RUNE_FAILED_EXIT_CODE)"
 ```
 
-A failure hook fires only when the task's **own body** fails; it never changes the
+A failure hook fires only when the task's **own body** or its [`[verify]` check](verify.md)
+fails, and `RUNE_FAILED_PHASE` says which (`body` or `verification`). It never changes the
 exit code, and its output is printed under a `diagnosing:` header (and delivered to
 MCP agents as a *fix suggestion* in the same tool response).
 
@@ -53,7 +54,7 @@ See **[examples/dependencies](../examples/dependencies/README.md)** — `rune de
   dependencies still memoize normally).
 - **Post-hooks run only on success.** If the task fails, its `&&` hooks do not run — declare a
   `||` failure hook when you want something to run on failure instead.
-- **Failure hooks fire for the body only.** A failing dependency fires *its own* `||` hooks,
+- **Failure hooks fire for the task's own body and check only.** A failing dependency fires *its own* `||` hooks,
   not the dependent's; hooks never chain (a hook's own `||` hooks are ignored); Ctrl-C runs
   nothing.
 

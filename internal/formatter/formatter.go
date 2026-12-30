@@ -170,7 +170,7 @@ func formatAttr(a *ast.Attribute) string {
 		return fmt.Sprintf("[%s(%s, %s)]", a.Kind, strconv.Quote(a.Str), strconv.Quote(a.Str2))
 	case ast.AttrAgentAllow, ast.AttrPlan, ast.AttrAgentOutput, ast.AttrService:
 		return fmt.Sprintf("[%s(%s)]", a.Kind, ast.FormatAllow(a.Allow))
-	case ast.AttrProblems:
+	case ast.AttrProblems, ast.AttrVerify:
 		return fmt.Sprintf("[%s(%s)]", a.Kind, ast.FormatProblems(a))
 	case ast.AttrAffected:
 		return ast.FormatAffected(a)

@@ -86,12 +86,12 @@ const structuredSchema = `{
       "type": "object",
       "description": "Present when a failed run of a task with [agent-summary] has a failure summary: the same facts as the summary section of the text.",
       "properties": {
-        "kind": {"type": "string", "enum": ["step", "script", "error", "cancelled", "unknown"], "description": "What Rune observed: a body line failed, a script failed, Rune stopped the run, the call was cancelled, or only the exit status is known."},
+        "kind": {"type": "string", "enum": ["step", "script", "error", "cancelled", "unknown", "verification"], "description": "What Rune observed: a body line failed, a script failed, a task's check failed after its body, Rune stopped the run, the call was cancelled, or only the exit status is known."},
         "task": {"type": "string", "description": "The task the agent called."},
-        "failedTask": {"type": "string", "description": "The task whose body failed, when Rune knows it."},
+        "failedTask": {"type": "string", "description": "The task whose body or check failed, when Rune knows it."},
         "file": {"type": "string", "description": "The file of the failed step, relative to the directory of the Runefile."},
         "line": {"type": "integer", "description": "The line of the failed step in that file."},
-        "command": {"type": "string", "description": "The command that failed, with secrets masked."},
+        "command": {"type": "string", "description": "The command or the check that failed, with secrets masked."},
         "reason": {"type": "string", "description": "Why the run failed: an exit status, Rune's message, or what Rune could not tell."},
         "fixSuggestion": {"type": "boolean", "description": "Whether the result has a fix suggestion from the task's || failure hooks."},
         "stdoutTail": {"type": "string", "description": "The last lines of the stdout field."},
@@ -143,7 +143,25 @@ const structuredSchema = `{
         "additionalProperties": false
       }
     },
-    "problemReportsOmitted": {"type": "integer", "description": "Present when more than 20 runs of tasks with [problems] were read: how many past the first 20 have no report here, and none of their problems in the problems field."}
+    "problemReportsOmitted": {"type": "integer", "description": "Present when more than 20 runs of tasks with [problems] were read: how many past the first 20 have no report here, and none of their problems in the problems field."},
+    "verifications": {
+      "type": "array",
+      "description": "Present when a task with [verify] ran in this call: how its body and the check after it ended. A check that did not pass fails the call although the body completed, and nothing the body did is undone.",
+      "items": {
+        "type": "object",
+        "description": "One run of a task with a check.",
+        "properties": {
+          "task": {"type": "string", "description": "The task."},
+          "bodyExitCode": {"type": "integer", "description": "Exit status of the body. Absent when the body was cached."},
+          "bodyCached": {"type": "boolean", "description": "True when the body was skipped as cached and only the check ran."},
+          "outcome": {"type": "string", "description": "How the check ended: passed, failed with exitCode, timed-out, error when it could not run, or not-run because the body failed.", "enum": ["passed", "failed", "timed-out", "error", "not-run"]},
+          "exitCode": {"type": "integer", "description": "Exit status of the check, when it has one."},
+          "timeout": {"type": "string", "description": "The time limit that passed, for timed-out."}
+        },
+        "required": ["task", "outcome"],
+        "additionalProperties": false
+      }
+    }
   },
   "required": ["exitCode", "stdout", "stderr"],
   "additionalProperties": false

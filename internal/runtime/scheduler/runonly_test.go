@@ -41,7 +41,7 @@ func TestRunOnlyFiresFailHooks(t *testing.T) {
 	if want := []string{"top", "||diagnose"}; !slices.Equal(m.order, want) {
 		t.Errorf("order = %v, want %v", m.order, want)
 	}
-	if len(m.failures) != 1 || m.failures[0] != (Failure{TaskName: "top", ExitCode: 7}) {
+	if len(m.failures) != 1 || m.failures[0] != (Failure{TaskName: "top", ExitCode: 7, Err: m.execErr}) {
 		t.Errorf("failures = %v", m.failures)
 	}
 }

@@ -14,7 +14,9 @@ import (
 	"github.com/rune-task-runner/rune/internal/observe"
 )
 
-var recordNow = time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+// recordNow is recent: a fixed date is one day past the retention that the
+// commands, which read the real clock, apply.
+var recordNow = time.Now().UTC()
 
 // observeState points the state directory at a fresh directory and returns
 // the base of the stores.

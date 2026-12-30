@@ -169,8 +169,8 @@ audit log.
 | Code | Meaning |
 |------|---------|
 | `0` | All requested tasks succeeded, or `--self-upgrade` upgraded or found nothing to upgrade. |
-| *N* | A task body failed with exit code *N*. The body can belong to the task you named, a dependency, or a later task on the command line; it is the failure the error message names. |
-| `1` | A task failed without a body exit code: a `[confirm]` prompt was declined or had no terminal, the interpreter is missing, or an `agent` task's CLI is missing or failed. Also `--self-upgrade` when it could not upgrade. |
+| *N* | A task body, or the [`[verify]`](how-to/verify.md) check after it, failed with exit code *N*. The body can belong to the task you named, a dependency, or a later task on the command line; it is the failure the error message names. |
+| `1` | A task failed without an exit code of its own: a `[verify]` check timed out or could not run, a `[confirm]` prompt was declined or had no terminal, the interpreter is missing, or an `agent` task's CLI is missing or failed. Also `--self-upgrade` when it could not upgrade. |
 | `2` | Usage error: no Runefile found, unknown task, bad arguments, or an `agent` task with no `agent_cmd` set. Also `--self-upgrade` combined with another flag or argument. |
 | `3` | Static validation error (parse/analyze). Nothing was executed. |
 | `130` | Interrupted (SIGINT / Ctrl-C). |

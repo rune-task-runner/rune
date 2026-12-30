@@ -50,6 +50,10 @@ type Result struct {
 	// in the text and the structured content. Nil means no such task ran,
 	// and the result is what it was before spec 063.
 	Problems *Problems
+	// Verifications is how the tasks with [verify] that ran in the call
+	// went, in the order they ended (spec 066). Nil means no such task ran,
+	// and the result is what it was before spec 066.
+	Verifications []Verification
 }
 
 // ParamInfo describes a task parameter for input-schema derivation.

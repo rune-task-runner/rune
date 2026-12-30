@@ -57,17 +57,27 @@ func failureFacts(cancelled bool, called *ast.Task, runErr error, root string, m
 	f := &mcpserver.FailureSummary{Task: called.Name}
 	var step *shell.ExecError
 	var script *interp.ExecError
+	var check *verifyError
+	isCheck := errors.As(runErr, &check)
 	isStep := errors.As(runErr, &step)
 	isScript := !isStep && errors.As(runErr, &script)
 	switch {
 	case cancelled:
 		// The child may exit with any status when it is interrupted.
 		f.Kind = mcpserver.FailureCancelled
-		if isStep {
+		if isCheck {
+			f.FailedTask = check.task
+		} else if isStep {
 			f.FailedTask = step.Task
 		} else if isScript {
 			f.FailedTask = script.Task
 		}
+	// Before the kinds of a body: a failed check wraps an executor's error.
+	case isCheck:
+		f.Kind = mcpserver.FailureVerification
+		f.FailedTask = check.task
+		f.Command = mask(check.command)
+		f.Reason = mask(check.reason())
 	// An executor that failed before it ran a body line (a missing working
 	// directory, a temporary file it could not write) leaves no span: the
 	// run stopped before a step, so it is kind error.

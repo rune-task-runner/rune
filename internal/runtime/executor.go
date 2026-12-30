@@ -56,6 +56,10 @@ func Select(task *ast.Task, settings config.Settings) Selection {
 	}
 }
 
+// SelectCheck resolves the executor of a [verify] check: the one a plain
+// shell task of the module has, whatever runs the task's body (spec 066).
+func SelectCheck(settings config.Settings) Selection { return Select(&ast.Task{}, settings) }
+
 func defaultCmd(list []string, def string) []string {
 	if len(list) > 0 {
 		return list

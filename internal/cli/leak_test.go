@@ -25,6 +25,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) >= 2 && os.Args[1] == serviceTestServerArg {
 		os.Exit(runServiceTestServer(os.Args[2:]))
 	}
+	// A run of this binary as the program of a [verify] check.
+	if len(os.Args) == 3 && os.Args[1] == checkHelperArg {
+		os.Exit(runCheckHelper(os.Args[2]))
+	}
 	state, err := os.MkdirTemp("", "rune-cli-state")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

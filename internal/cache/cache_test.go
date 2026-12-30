@@ -236,3 +236,35 @@ func TestDecideOldRecordWithoutReceipt(t *testing.T) {
 		t.Fatalf("old record: %+v err %v", hit, err)
 	}
 }
+
+// Spec 066 FR-018: a forgotten record makes the next run a miss.
+func TestForget(t *testing.T) {
+	root := t.TempDir()
+	spec := specFor(root)
+	writeFile(t, filepath.Join(root, "go.mod"), "module x")
+	writeFile(t, filepath.Join(root, "out", "bin"), "binary")
+	if err := Forget(spec); err != nil {
+		t.Errorf("without a record: %v", err)
+	}
+	d, err := Decide(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Store(spec, d.Hash, "2026-06-08T00:00:00Z", ""); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Decide(spec); err != nil || !d.Skip {
+		t.Fatalf("stored: %+v, %v", d, err)
+	}
+	if err := Forget(spec); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Decide(spec); err != nil || d.Skip {
+		t.Errorf("forgotten: %+v, %v", d, err)
+	}
+	// A record that cannot be removed is reported.
+	writeFile(t, filepath.Join(RecordPath(spec), "x"), "")
+	if err := Forget(spec); err == nil {
+		t.Error("no error for a record that is a directory with a file")
+	}
+}

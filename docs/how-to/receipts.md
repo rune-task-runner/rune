@@ -53,6 +53,9 @@ receipts: created signing key /home/you/.local/state/rune/receipts/key.pem (SHA2
   whether the tree differed from it.
 - The SHA-256 of the Runefile and each file it imports, the declared `[cache]` inputs git
   ignores, and the size and SHA-256 of each declared `[cache]` output of a passed run.
+- How the [`[verify]`](verify.md) check of the run ended, when the task has one: `passed`,
+  `failed`, `timed-out` or `error`, and its exit code. The run is `passed` only when the check
+  passed too, and `failed` when it did not, also after a cache hit.
 - The Rune version, OS, executor and a digest of the task's definition.
 - Where the run came from: `cli`, `ci-run`, `mcp` or `agent` (a `rune` started by the body of
   an agent's call), and claims: the name and version an MCP client reported, and `CI`,

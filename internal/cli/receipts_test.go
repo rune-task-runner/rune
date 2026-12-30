@@ -42,6 +42,8 @@ func TestReceiptStatus(t *testing.T) {
 		{"interrupted before the body", cancelled, context.Canceled, false, false, true, receipt.StatusInterrupted, nil},
 		{"refused", live, notRun, false, true, true, receipt.StatusRefused, nil},
 		{"not started", live, errors.New("policy"), false, false, true, receipt.StatusRefused, nil},
+		{"cached, then its check failed", live, failing, true, false, true, receipt.StatusFailed, new(3)},
+		{"cached, then interrupted", cancelled, failing, true, false, true, receipt.StatusInterrupted, nil},
 		{"failed", live, failing, false, true, true, receipt.StatusFailed, new(3)},
 		{"failed unobserved", live, failing, false, true, false, receipt.StatusIncomplete, new(3)},
 	}

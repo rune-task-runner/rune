@@ -1,0 +1,8 @@
+# The verify attribute (spec 066): a command that must pass after the body did.
+[verify( "curl -sf https://{{env}}.example.com" , timeout = "30s" )]
+deploy env:
+    @./deploy {{quote(env)}}
+
+[ verify("test -x bin/app") ]
+build:
+    @go build -o bin/app .

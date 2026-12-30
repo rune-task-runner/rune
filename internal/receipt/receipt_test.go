@@ -236,3 +236,27 @@ func TestSelectionReceipt(t *testing.T) {
 		t.Errorf("a whole run's selection = %s", whole)
 	}
 }
+
+// Spec 066: a receipt says how the run's check ended, and one of a run
+// without a check is what it was.
+func TestVerificationReceipt(t *testing.T) {
+	r := minimalReceipt()
+	if data, _ := json.Marshal(r); strings.Contains(string(data), "verification") {
+		t.Errorf("receipt = %s", data)
+	}
+	r.Verification = &Verification{Outcome: "failed", ExitCode: new(22)}
+	st, err := Statement(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(st), `"verification":{"outcome":"failed","exitCode":22}`) {
+		t.Errorf("statement = %s", st)
+	}
+	got, err := ParseStatement(st)
+	if err != nil || got.Verification == nil || got.Verification.Outcome != "failed" || *got.Verification.ExitCode != 22 {
+		t.Fatalf("round trip = %+v, %v", got.Verification, err)
+	}
+	if data, _ := json.Marshal(Verification{Outcome: "timed-out"}); string(data) != `{"outcome":"timed-out"}` {
+		t.Errorf("without an exit code: %s", data)
+	}
+}

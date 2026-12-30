@@ -117,11 +117,14 @@ hooked: web-test && api-test
 
 ci: test
     @touch ci.done
+
+[verify("echo x > checked.done")]
+checked: web-test
 `
 
 // Spec 065 US1, FR-009, FR-010: groups are expanded recursively with the
 // arguments they pass, each invocation once, in order; a task with a body,
-// a hook or [confirm] is a candidate whole.
+// a hook, [confirm] or [verify] is a candidate whole.
 func TestAffectedCandidates(t *testing.T) {
 	dir := affectedProject(t, groupsRunefile, map[string]string{"web/a.js": "a\n", "api/b.go": "b\n"})
 	change(t, dir, "web/a.js", "changed\n")
@@ -140,7 +143,7 @@ func TestAffectedCandidates(t *testing.T) {
 		t.Errorf("arguments %v, %v", r.Decisions[2].Args, r.Decisions[3].Args)
 	}
 
-	for _, name := range []string{"gated", "hooked", "ci"} {
+	for _, name := range []string{"gated", "hooked", "ci", "checked"} {
 		r := preview(t, dir, name)
 		if got := verdicts(r); !slices.Equal(got, []string{"run " + name}) {
 			t.Errorf("%s: %v", name, got)
@@ -478,13 +481,26 @@ func TestAffectedTaskNote(t *testing.T) {
 	}
 }
 
+// Spec 066: a task that only has dependencies and a check is not replaced by
+// its dependencies, which would drop the check.
+func TestAffectedRunsTheCheckOfABodylessTask(t *testing.T) {
+	dir := affectedProject(t, groupsRunefile, map[string]string{"web/a.js": "a\n"})
+	change(t, dir, "web/a.js", "changed\n")
+	if _, stderr, err := runAffected(t, dir, AffectedFlags{}, Options{}, "checked"); err != nil {
+		t.Fatalf("%v\n%s", err, stderr)
+	}
+	if got := ran(t, dir); !slices.Contains(got, "checked") {
+		t.Errorf("ran %v, without the check", got)
+	}
+}
+
 func TestIsGroup(t *testing.T) {
 	f := parseRunefile(t, groupsRunefile)
 	tasks := map[string]bool{}
 	for _, task := range f.Tasks {
 		tasks[task.Name] = isGroup(task)
 	}
-	want := map[string]bool{"web-test": false, "api-test": false, "dir-test": false, "test": true, "all": true, "gated": false, "hooked": false, "ci": false}
+	want := map[string]bool{"web-test": false, "api-test": false, "dir-test": false, "test": true, "all": true, "gated": false, "hooked": false, "ci": false, "checked": false}
 	for name, group := range want {
 		if tasks[name] != group {
 			t.Errorf("isGroup(%s) = %v", name, tasks[name])

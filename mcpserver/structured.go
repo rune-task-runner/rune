@@ -20,6 +20,8 @@ type structuredResult struct {
 	Problems              []Problem       `json:"problems,omitzero"`
 	ProblemReports        []ProblemReport `json:"problemReports,omitzero"`
 	ProblemReportsOmitted int             `json:"problemReportsOmitted,omitzero"`
+	// Present only when a task with [verify] ran (spec 066).
+	Verifications []Verification `json:"verifications,omitempty"`
 }
 
 // structuredFrom builds the structured content of a result capResult
@@ -32,6 +34,7 @@ func structuredFrom(r Result) structuredResult {
 		FixSuggestion:  r.FixSuggestion,
 		Output:         r.Output,
 		FailureSummary: r.Failure,
+		Verifications:  r.Verifications,
 	}
 	if r.Problems != nil {
 		s.Problems = problemList(r.Problems)
@@ -101,6 +104,7 @@ func outputSchema() map[string]any {
 			"problems":              problemsSchema(),
 			"problemReports":        problemReportsSchema(),
 			"problemReportsOmitted": typed("integer", "Present when more than 20 runs of tasks with [problems] were read: how many past the first 20 have no report here, and none of their problems in the problems field."),
+			"verifications":         verificationsSchema(),
 		},
 		"required":             []string{"exitCode", "stdout", "stderr"},
 		"additionalProperties": false,
@@ -145,15 +149,15 @@ func outputObjectSchema() map[string]any {
 
 // failureSummarySchema describes FailureSummary (spec 057).
 func failureSummarySchema() map[string]any {
-	kind := typed("string", "What Rune observed: a body line failed, a script failed, Rune stopped the run, the call was cancelled, or only the exit status is known.")
-	kind["enum"] = []string{FailureStep, FailureScript, FailureError, FailureCancelled, FailureUnknown}
+	kind := typed("string", "What Rune observed: a body line failed, a script failed, a task's check failed after its body, Rune stopped the run, the call was cancelled, or only the exit status is known.")
+	kind["enum"] = []string{FailureStep, FailureScript, FailureError, FailureCancelled, FailureUnknown, FailureVerification}
 	return closedObject("Present when a failed run of a task with [agent-summary] has a failure summary: the same facts as the summary section of the text.", map[string]any{
 		"kind":          kind,
 		"task":          typed("string", "The task the agent called."),
-		"failedTask":    typed("string", "The task whose body failed, when Rune knows it."),
+		"failedTask":    typed("string", "The task whose body or check failed, when Rune knows it."),
 		"file":          typed("string", "The file of the failed step, relative to the directory of the Runefile."),
 		"line":          typed("integer", "The line of the failed step in that file."),
-		"command":       typed("string", "The command that failed, with secrets masked."),
+		"command":       typed("string", "The command or the check that failed, with secrets masked."),
 		"reason":        typed("string", "Why the run failed: an exit status, Rune's message, or what Rune could not tell."),
 		"fixSuggestion": typed("boolean", "Whether the result has a fix suggestion from the task's || failure hooks."),
 		"stdoutTail":    typed("string", "The last lines of the stdout field."),
