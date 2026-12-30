@@ -431,13 +431,17 @@ func (w *policyWalk) volatileVar(name string) bool {
 // policyGate is the check where a restricted task's body would start in an
 // agent run. The walk before the run should make it unreachable: it is what
 // keeps a restricted task from running with a refused value if the walk and
-// the scheduler ever disagree.
+// the scheduler ever disagree. The same goes for a [secret] the operator did
+// not allow (spec 067).
 func (e *engine) policyGate(task *ast.Task, args eval.Args) *TaskFailure {
 	if !e.agent {
 		return nil
 	}
 	refused := policyBreach(task, args)
 	if len(refused) == 0 {
+		if err := e.secretDenial(task, task); err != nil {
+			return &TaskFailure{Err: err}
+		}
 		return nil
 	}
 	d := &policyDenial{kind: denialBreach, called: task.Name, task: task.Name, refused: refused, policy: task.AgentPolicy()}

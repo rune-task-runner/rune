@@ -73,6 +73,10 @@ const (
 	// timeout out of range, a second attribute on the task, or [verify] on a
 	// [service] or [plan] task (spec 066).
 	CodeInvalidVerify = "RUNE2026"
+	// Invalid [secret]: a bad variable name or reference, an unknown, missing
+	// or repeated argument, a variable set twice, or [secret] on an (agent)
+	// or [service] task (spec 067).
+	CodeInvalidSecret = "RUNE2027"
 
 	// Project diagnostics (RUNE3xxx) — always error severity.
 	CodeUnresolvedImport   = "RUNE3001"

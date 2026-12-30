@@ -376,6 +376,7 @@ Attributes sit on their own line(s) above a task in `[...]`:
 [reuse]                         # with --reuse-key, a trusted receipt may stand in for the run
 [affected("go", packages="pkgs")]  # rune affected runs only the Go packages a change reaches
 [verify("test -x dist/app")]    # a command that must pass after the body did
+[secret("DB_PASSWORD", from="vault:secret/data/app#password")]  # a variable fetched for this task's body only
 [plan(file="tfplan", summary="tfplan.txt")]  # the task makes a plan, which Rune stores
 [applies("plan")]               # runs only with the approved plan of the named task, once
 [script("/usr/bin/env python3")]  # run the whole body as a script under this interpreter
@@ -518,6 +519,22 @@ did is undone. A blank command, an unknown or repeated argument, a second `[veri
 [verify("curl -sf --max-time 5 https://{{env}}.example.com/health", timeout="30s")]
 deploy env:enum("staging", "production"):
     ./scripts/deploy.sh {{env}}
+```
+
+`[secret("NAME", from="provider:reference")]` fetches a credential with your own session when the
+task runs, and gives it to the task's body and its `[verify]` check as the variable `NAME`. The
+providers are `aws-sso:` (bound to `AWS_PROFILE`), `vault:`, `op:` and `gcp-sm:`. Dependencies,
+hooks and the agent do not get it, and every value is masked. When it cannot be fetched, the body
+does not run. A wrong name or reference, a variable with two sources, and `[secret]` on a
+`[service]` or `(agent)` task are each a static error (`RUNE2027`). See
+[Give a task a credential](how-to/secrets.md).
+
+```rune
+# Migrate the database.
+[network]
+[secret("DB_PASSWORD", from="vault:database/creds/app#password")]
+migrate:
+    ./scripts/migrate.sh
 ```
 
 `[context]` marks at most one task as the project's **context hook**: Rune runs it

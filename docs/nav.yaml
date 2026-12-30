@@ -30,6 +30,7 @@ groups:
       - how-to/executors.md
       - how-to/settings-and-dotenv.md
       - how-to/secret-masking.md
+      - how-to/secrets.md
       - how-to/imports-and-modules.md
       - how-to/os-filtering.md
       - how-to/import-from-other-runners.md

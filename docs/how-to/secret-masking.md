@@ -71,6 +71,8 @@ pattern-matched token masked automatically, plus an `unmasked` exemption.
 - **Same value, two names.** If a non-secret variable happens to hold the
   same value as a secret one, occurrences are masked regardless — the mask
   set is value-based once names are resolved.
+- **A value fetched by `[secret]` is always masked**, whatever its name is and whatever
+  `set unmasked` lists. See [Give a task a credential](secrets.md).
 - **Secrets still belong in the environment.** Masking complements — never
   replaces — the rule that secrets live in `.env` or the environment, not in
   a committed Runefile (see [Settings & dotenv](settings-and-dotenv.md)).

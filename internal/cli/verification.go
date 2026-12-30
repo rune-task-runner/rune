@@ -37,7 +37,8 @@ type taskCheck struct {
 	stdout   io.Writer // nil means the run's
 	extraEnv []string
 
-	dirs bodyDirs // shared with the body, when the run has a sandbox
+	dirs    bodyDirs     // shared with the body, when the run has a sandbox
+	secrets *taskSecrets // the body's credentials
 }
 
 // sandboxDirs are the directories c shares with its body, or nil when there
@@ -47,6 +48,13 @@ func (c *taskCheck) sandboxDirs() *bodyDirs {
 		return nil
 	}
 	return &c.dirs
+}
+
+// useSecrets gives c the credentials of its body.
+func (c *taskCheck) useSecrets(s *taskSecrets) {
+	if c != nil {
+		c.secrets = s
+	}
 }
 
 // prepareCheck resolves the task's check in the scope of its body, or
@@ -118,7 +126,7 @@ func (e *engine) runCheck(c *taskCheck, run *receiptRun, cached bool) error {
 func (e *engine) execCheck(ctx context.Context, c *taskCheck) error {
 	sel := rt.SelectCheck(e.settings)
 	lines := []shell.Line{c.line}
-	dir, env := e.taskDir(c.task), e.bodyEnv(c.task, c.params, c.extraEnv)
+	dir, env := e.taskDir(c.task), e.bodyEnv(c.task, c.params, c.secrets, c.extraEnv)
 	stdout := c.stdout
 	if stdout == nil {
 		stdout = e.opts.Stdout
@@ -205,7 +213,11 @@ func (p *checkPrograms) end() {
 // is ended when ctx is. A process that leaves the tree and keeps an output
 // pipe open is not waited for longer than workerWaitDelay.
 func runTree(ctx context.Context, cmd *exec.Cmd) error {
-	tree := ownTree(cmd)
+	return runInTree(ctx, cmd, ownTree(cmd))
+}
+
+// runInTree is runTree in tree, which cmd is set up to start in.
+func runInTree(ctx context.Context, cmd *exec.Cmd, tree *procTree) error {
 	cmd.WaitDelay = workerWaitDelay
 	if err := cmd.Start(); err != nil {
 		return err

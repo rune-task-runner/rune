@@ -153,15 +153,30 @@ func (s *Server) SetInstructions(text string) {
 // record of a tool call starts before the SDK looks the tool up (spec 052).
 func (s *Server) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 	served := s.serve(next)
-	if s.opts.Audit == nil {
-		return served
-	}
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if method == "tools/call" {
+		if method == "tools/call" && !s.isServiceTool(req) {
+			// Around the audit too, so that a stopped server's record is whole.
+			callCtx, done, err := s.calls.start(ctx)
+			if err != nil {
+				return nil, err
+			}
+			defer done()
+			ctx = callCtx
+		}
+		switch {
+		case s.opts.Audit == nil:
+			return served(ctx, method, req)
+		case method == "tools/call":
 			return s.auditCall(ctx, method, req, served)
 		}
 		return s.auditRequest(ctx, method, req, served)
 	}
+}
+
+func (s *Server) isServiceTool(req mcp.Request) bool {
+	name, _ := callParams(req)
+	_, ok := s.state.Load().services[name]
+	return ok
 }
 
 func (s *Server) serve(next mcp.MethodHandler) mcp.MethodHandler {

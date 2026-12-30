@@ -421,6 +421,9 @@ func (e *engine) capturePlan(task *ast.Task, args eval.Args) error {
 		SummaryPath:  summary,
 		MaxArtifact:  e.planMaxArtifact,
 		MaxSummary:   e.planMaxSummary,
+		// The call that shows the summary does not know what this run
+		// fetched (spec 067).
+		Redact: e.masked,
 	})
 	if err != nil {
 		var source *planstore.SourceError

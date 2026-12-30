@@ -91,6 +91,19 @@ func TestServeAllowDestructiveFlag(t *testing.T) {
 	}
 }
 
+// Spec 067: --allow-secret is repeatable and a value is never split, since a
+// reference may hold a comma.
+func TestServeAllowSecretFlag(t *testing.T) {
+	var opts cli.Options
+	cmd := newServeCmd(&opts)
+	if err := cmd.ParseFlags([]string{"--allow-secret", "a=aws-sso:x,y", "--allow-secret", "b=op://V/my item/f"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a=aws-sso:x,y", "b=op://V/my item/f"}; !reflect.DeepEqual(opts.MCPAllowSecret, want) {
+		t.Errorf("MCPAllowSecret = %q, want %q", opts.MCPAllowSecret, want)
+	}
+}
+
 // Spec 031 FR-007: --yes is not a serve/mcp flag in either position, so no
 // switch approves every destructive task; a bare --allow-destructive is a
 // usage error too.

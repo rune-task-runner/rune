@@ -112,6 +112,10 @@ func (p *parser) parseAttrItem() *ast.Attribute {
 		p.parseAdapterArgs(a, "a command")
 		return a
 
+	case ast.AttrSecret:
+		p.parseAdapterArgs(a, "a variable name")
+		return a
+
 	case ast.AttrAffected:
 		// Bare, or an adapter with its arguments (spec 065).
 		if p.curKind() == token.LPAREN {
@@ -198,8 +202,8 @@ func (p *parser) parseNamedStringArgs(a *ast.Attribute, nameWhat, valueWhat stri
 
 // parseAdapterArgs parses name("adapter", key="value", ...): the positional
 // string into a.Str, then named string arguments into a.Allow, as
-// parseNamedStringArgs does. [problems] (spec 063), [affected] (spec 065)
-// and [verify] (spec 066) share it; what names the string for the error of a
+// parseNamedStringArgs does. [problems] (spec 063), [affected] (spec 065),
+// [verify] (spec 066) and [secret] (spec 067) share it; what names the string for the error of a
 // missing one. One mistake gives one error.
 func (p *parser) parseAdapterArgs(a *ast.Attribute, what string) {
 	if _, ok := p.expect(token.LPAREN, "to open "+a.Kind+"(...)"); !ok {

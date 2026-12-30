@@ -54,6 +54,10 @@ type Options struct {
 	// MCPAllow holds the raw --allow values: the tasks rune serve exposes
 	// as tools. Only ServeMCP reads it.
 	MCPAllow []string
+	// MCPAllowSecret holds the raw --allow-secret values: the secrets a task
+	// may fetch when an agent runs it, each TASK=REFERENCE (spec 067).
+	MCPAllowSecret []string
+
 	// MCPDeny holds the raw --deny values: the tasks rune serve hides from
 	// agents. Only ServeMCP reads it.
 	MCPDeny []string

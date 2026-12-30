@@ -125,6 +125,9 @@ type SaveInput struct {
 	SummaryPath  string
 	MaxArtifact  int64 // zero means MaxArtifactBytes
 	MaxSummary   int64 // zero means MaxSummaryBytes
+	// Redact is applied to the summary before it is stored. It must not make
+	// the text longer. Nil stores the summary as it is.
+	Redact func(string) string
 }
 
 // Errors of Claim for a plan that is not ready.
@@ -215,11 +218,11 @@ func (s *Store) Save(in SaveInput) (rec Record, replaced []Record, err error) {
 // fill copies the sources into recDir and writes the record last: a directory
 // without a record is invisible, so a plan appears whole or not at all.
 func (s *Store) fill(in SaveInput, id, recDir string) (Record, error) {
-	artifact, err := storeSource(in.ArtifactPath, filepath.Join(recDir, artifactName), cmp.Or(in.MaxArtifact, MaxArtifactBytes))
+	artifact, err := storeSource(in.ArtifactPath, filepath.Join(recDir, artifactName), cmp.Or(in.MaxArtifact, MaxArtifactBytes), nil)
 	if err != nil {
 		return Record{}, err
 	}
-	summary, err := storeSource(in.SummaryPath, filepath.Join(recDir, summaryName), cmp.Or(in.MaxSummary, MaxSummaryBytes))
+	summary, err := storeSource(in.SummaryPath, filepath.Join(recDir, summaryName), cmp.Or(in.MaxSummary, MaxSummaryBytes), in.Redact)
 	if err != nil {
 		return Record{}, err
 	}
@@ -252,8 +255,9 @@ func (s *Store) after(key string, now time.Time) time.Time {
 
 // storeSource copies the file at src to dst and returns its digest. The limit
 // is enforced on the bytes copied, not on the size the file reported, so a
-// source that grows while it is read is refused too.
-func storeSource(src, dst string, limit int64) (Digest, error) {
+// source that grows while it is read is refused too. redact, when set, is
+// applied to the whole text first, and the digest is that of its result.
+func storeSource(src, dst string, limit int64, redact func(string) string) (Digest, error) {
 	tooLarge := &SourceError{Path: src, Detail: "is larger than " + formatLimit(limit)}
 	in, info, err := openRegular(src)
 	if problem, ok := errors.AsType[fileProblem](err); ok {
@@ -266,11 +270,22 @@ func storeSource(src, dst string, limit int64) (Digest, error) {
 	if info.Size() > limit {
 		return Digest{}, tooLarge
 	}
+	source := io.Reader(in)
+	if redact != nil {
+		data, err := io.ReadAll(io.LimitReader(in, limit+1))
+		if err != nil {
+			return Digest{}, fmt.Errorf("store plan: %w", err)
+		}
+		if int64(len(data)) > limit {
+			return Digest{}, tooLarge
+		}
+		source = strings.NewReader(redact(string(data)))
+	}
 	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o400)
 	if err != nil {
 		return Digest{}, fmt.Errorf("store plan: %w", err)
 	}
-	digest, err := hashCopy(out, in, limit)
+	digest, err := hashCopy(out, source, limit)
 	if err = errors.Join(err, out.Close()); err != nil {
 		return Digest{}, fmt.Errorf("store plan: %w", err)
 	}

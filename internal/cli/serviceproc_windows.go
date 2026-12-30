@@ -26,6 +26,14 @@ func ownTree(cmd *exec.Cmd) *procTree {
 	return &procTree{}
 }
 
+// ownSession is ownTree without a console window: a program that asks for a
+// password there fails instead of waiting for one.
+func ownSession(cmd *exec.Cmd) *procTree {
+	tree := ownTree(cmd)
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+	return tree
+}
+
 // adopt puts the started worker in a new job object. It runs before the
 // worker reads its job, and the worker starts nothing before that, so no
 // process of the body is created outside the job.

@@ -341,7 +341,7 @@ func TestProblemsBodyCancelledBeforeStart(t *testing.T) {
 			plan:     planRun,
 			problems: newProblemRuns(a.root, nil, nil),
 		}
-		return eng, eng.runBody(a.tasks["build"], eval.Args{}, nil)
+		return eng, eng.runBody(a.tasks["build"], eval.Args{}, nil, nil)
 	}
 	eng, err := run(true)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, scheduler.ErrBodyNotRun) {

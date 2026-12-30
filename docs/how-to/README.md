@@ -17,6 +17,7 @@ for a guided tour, see the **[user guide](../user-guide/README.md)**.
 | [Executors](executors.md) | Shell, Python, Node, agent bodies | [polyglot](../examples/polyglot/README.md) |
 | [Settings & dotenv](settings-and-dotenv.md) | Project settings and `.env` | [settings-dotenv](../examples/settings-dotenv/README.md) |
 | [Secret masking](secret-masking.md) | Credentials masked as `***` in all output | [secret-masking](../examples/secret-masking/README.md) |
+| [Give a task a credential](secrets.md) | Fetch a credential from AWS, Vault, 1Password or Google Cloud for one task when it runs, without giving it to the agent | |
 | [Imports & modules](imports-and-modules.md) | Compose and namespace task files | [monorepo](../examples/monorepo/README.md) |
 | [OS filtering](os-filtering.md) | Tasks scoped to an operating system | [os-filtering](../examples/os-filtering/README.md) |
 | [Import from another runner](import-from-other-runners.md) | Turn a justfile, Makefile, Taskfile or npm scripts into a Runefile | |

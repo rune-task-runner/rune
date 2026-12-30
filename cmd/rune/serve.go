@@ -52,6 +52,11 @@ Tasks marked [confirm] are refused unless you name each one with
 MCP form request is asked to approve a call to any other [confirm] task, and
 that call runs once on approval.
 
+A task marked [secret] gets its credentials from a provider such as Vault when
+it runs, with your own session. A call to one is refused unless you name each
+task and reference with --allow-secret TASK=REFERENCE. What you allow holds
+until the Runefile or its settings change; then restart the server.
+
 Use --allow to expose only the tasks you name, and --deny to hide tasks. A
 task named in both is hidden. A hidden task is not listed and cannot be
 called, but the dependencies and hooks of an exposed task still run. A
@@ -94,6 +99,7 @@ the server does.`,
   rune serve                                          # same as 'rune mcp'
   rune mcp -f /path/to/project/Runefile               # serve that Runefile from any directory
   rune mcp --allow-destructive clean                  # let agents run the [confirm] task 'clean'
+  rune mcp --allow-secret deploy=aws-sso:prod         # let 'deploy' use the AWS profile 'prod'
   rune mcp --allow build,test                         # expose only 'build' and 'test'
   rune mcp --deny deploy                              # expose everything except 'deploy'
   rune mcp --output-limit 256KiB                      # return up to 256KiB of each stream
@@ -135,6 +141,7 @@ the server does.`,
 	f.BoolVar(&mcpFlag, "mcp", false, "accepted for clarity; MCP is the only protocol")
 	f.BoolVar(&opts.MCPAllowIgnoreVersion, "ignore-version", false, "serve even if the Runefile's minimum_version is unmet (operator opt-in)")
 	f.StringArrayVar(&opts.MCPAllowDestructive, "allow-destructive", nil, "let agents run these [confirm] tasks (comma-separated, repeatable)")
+	f.StringArrayVar(&opts.MCPAllowSecret, "allow-secret", nil, "let this task use this secret when an agent runs it: TASK=REFERENCE (repeatable)")
 	f.StringArrayVar(&opts.MCPAllow, "allow", nil, "expose only these tasks to agents (comma-separated, repeatable)")
 	f.StringArrayVar(&opts.MCPDeny, "deny", nil, "hide these tasks from agents (comma-separated, repeatable)")
 	f.BoolVar(&opts.MCPNoReload, "no-reload", false, "keep the tasks read at start; do not reload when the Runefile changes")

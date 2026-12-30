@@ -24,6 +24,15 @@ func ownTree(cmd *exec.Cmd) *procTree {
 	return &procTree{}
 }
 
+// ownSession is ownTree in a session of its own, which has no terminal: a
+// program that asks for a password there fails instead of stopping.
+func ownSession(cmd *exec.Cmd) *procTree {
+	tree := ownTree(cmd)
+	// The leader of a session leads a process group too.
+	cmd.SysProcAttr.Setpgid, cmd.SysProcAttr.Setsid = false, true
+	return tree
+}
+
 // adopt records the group of the started worker. It runs before the worker
 // reads its job, so nothing of the body runs outside the group.
 func (t *procTree) adopt(p *os.Process) error {

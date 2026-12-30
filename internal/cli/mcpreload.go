@@ -139,6 +139,10 @@ type reloader struct {
 	// The operator's flags, fixed for the life of the server.
 	granted, allow, deny []string
 	flagLimit            int
+	secrets              map[string]bool
+	// approved is the load the operator started the server with. The secrets
+	// hold for a load that is the same (spec 067).
+	approved planIdentity
 	// useHTTP says new sessions can start, so a reload reruns the [context]
 	// hook for them. On stdio the one session already has its instructions.
 	useHTTP bool
@@ -166,13 +170,14 @@ type reloader struct {
 	sandbox *sandboxState
 }
 
-// configure gives a freshly loaded adapter the operator's grants and output
-// limit, as at start.
+// configure gives a freshly loaded adapter the operator's grants, secrets
+// and output limit, as at start.
 func (r *reloader) configure(a *mcpAdapter) {
 	a.grants = make(map[string]bool, len(r.granted))
 	for _, name := range r.granted {
 		a.grants[name] = true
 	}
+	a.secretsAllowed = &secretAllowance{refs: r.secrets, changed: a.ident != r.approved}
 	a.outputLimit = r.flagLimit
 	a.sandbox = r.sandbox
 }

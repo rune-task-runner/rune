@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -150,4 +152,19 @@ func TestWorkerKillAfterReapSignalsNothing(t *testing.T) {
 	p.reaped = false
 	p.kill()
 	waitGroupGone(t, tree.pgid)
+}
+
+// Spec 067 FR-014: a provider's program leads a session of its own, so it has
+// no terminal to ask for a password on.
+func TestRunProviderHasNoTerminal(t *testing.T) {
+	var out bytes.Buffer
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", `echo $$; cut -d" " -f6,7 /proc/$$/stat`)
+	cmd.Stdout = &out
+	if err := runProvider(t.Context(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	// Its process id, then its session and the number of its terminal.
+	if got := strings.Fields(out.String()); len(got) != 3 || got[0] != got[1] || got[2] != "0" {
+		t.Errorf("pid, session and terminal = %q", got)
+	}
 }

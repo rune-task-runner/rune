@@ -40,6 +40,10 @@ type mcpAdapter struct {
 	// task endpoint's adapter never does (spec 031 FR-015).
 	grants map[string]bool
 
+	// secretsAllowed is what the operator lets a call fetch (spec 067). Nil,
+	// as on the endpoint of an (agent) task, allows nothing.
+	secretsAllowed *secretAllowance
+
 	// outputLimit caps each captured stream of a call. Zero falls back to
 	// `set mcp_output_limit`, then to the default; only `rune serve` sets it,
 	// from --output-limit (spec 042).
@@ -419,12 +423,14 @@ func (a *mcpAdapter) callWith(ctx context.Context, name string, args map[string]
 	outBuf := newStreamBuffer(limit, t)
 	errBuf := newStreamBuffer(limit, t)
 
+	// What the call fetches is masked in this call and kept in no other.
+	set := secretSet(a.maskSet, a.reachTasks(t))
 	// The same masking choke point as the CLI path: the buffers only ever hold
 	// masked text, so the tool result an agent receives is safe by
 	// construction, and a truncation cut can never split a secret.
 	mopts, flushMask := maskOptions(
 		Options{Stdin: nil, Stdout: outBuf, Stderr: errBuf, Cwd: a.workDir, Quiet: true, Version: a.version},
-		a.maskSet,
+		set,
 	)
 
 	// || failure-hook stdout is captured separately (spec 022): masked at the
@@ -433,9 +439,9 @@ func (a *mcpAdapter) callWith(ctx context.Context, name string, args map[string]
 	// little past the budget (so a runaway hook cannot grow the long-lived
 	// server's memory) and capAgentText renders the exact cap after the flush.
 	fixBuf := &cappedBuffer{max: contextMaxBytes + 64}
-	fixSink, flushFix := maskWriter(fixBuf, a.maskSet)
+	fixSink, flushFix := maskWriter(fixBuf, set)
 
-	eng := a.callEngine(ctx, t, mopts, &syncWriter{w: fixSink})
+	eng := a.callEngine(ctx, t, mopts, set, &syncWriter{w: fixSink})
 	params, err := a.authorize(ctx, eng, t, args, lists, pending, nil)
 	if err != nil {
 		return mcpserver.Result{}, false, err
@@ -475,15 +481,15 @@ func (a *mcpAdapter) callWith(ctx context.Context, name string, args map[string]
 		Verifications: eng.verifications.list(),
 	}
 	if t.AgentSummary() && code != ExitSuccess {
-		res.Failure = failureFacts(cancelled, t, runErr, a.root, a.maskText)
+		res.Failure = failureFacts(cancelled, t, runErr, a.root, maskerFor(set))
 	}
 	return res, true, nil
 }
 
 // callEngine builds the engine of one call of t from an agent, writing to
-// the streams of mopts. failHookOut takes the stdout of || failure hooks;
+// the streams of mopts, which mask with set. failHookOut takes the stdout of || failure hooks;
 // nil leaves it in mopts.Stdout.
-func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options, failHookOut io.Writer) *engine {
+func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options, set *mask.Set, failHookOut io.Writer) *engine {
 	rec := mcpserver.AuditFromContext(ctx)
 	scope := eval.NewScope(a.assigns, a.overrides)
 	// One host-OS truth per adapter: availability, dependency skipping
@@ -514,7 +520,10 @@ func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options,
 		// Every call through the adapter starts from an agent, the [context]
 		// hook included: it runs because an agent connected.
 		agent: true,
-		mask:  a.maskText,
+		mask:  maskerFor(set),
+
+		secrets:        set,
+		secretsAllowed: a.secretsAllowed,
 
 		planIdent:       a.planIdent,
 		surface:         surfaceMCP,
@@ -527,7 +536,7 @@ func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options,
 		invocation: rec.ID(),
 		audit:      rec,
 		receipts:   a.callRecorder(rec),
-		problems:   newProblemRuns(a.root, a.maskSet, a.reachTasks(t)),
+		problems:   newProblemRuns(a.root, set, a.reachTasks(t)),
 
 		verifications: &verificationLog{},
 	}
@@ -535,7 +544,7 @@ func (a *mcpAdapter) callEngine(ctx context.Context, t *ast.Task, mopts Options,
 
 // authorize binds a call's arguments and applies every check that comes
 // before it runs: the [agent-allow] policy of the task and of everything the
-// call can reach (spec 050), admit when it is given (spec 064), the sandbox
+// call can reach (spec 050), the secrets it can reach (spec 067), admit when it is given (spec 064), the sandbox
 // (spec 053), a plan to apply (spec 051), and the approval pending. It
 // returns the bound arguments, or the refusal; nothing has run either way.
 func (a *mcpAdapter) authorize(ctx context.Context, eng *engine, t *ast.Task, args map[string]string, lists map[string][]string, pending *pendingApproval, admit func([]mcpserver.AuditArg) error) (eval.Args, error) {
@@ -555,6 +564,10 @@ func (a *mcpAdapter) authorize(ctx context.Context, eng *engine, t *ast.Task, ar
 	if d := eng.preflightPolicy(t, params); d != nil {
 		rec.SetErrorKind(mcpserver.AuditKindPolicy)
 		return eval.Args{}, errors.New(d.text(a.maskText))
+	}
+	if err := eng.preflightSecrets(t); err != nil {
+		rec.SetErrorKind(mcpserver.AuditKindPolicy)
+		return eval.Args{}, err
 	}
 
 	// The registry of services decides whether this start runs, once the

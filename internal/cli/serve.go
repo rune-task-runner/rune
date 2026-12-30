@@ -225,6 +225,10 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 	if err := checkTaskNames("--allow-destructive", granted, adapter.tasks); err != nil {
 		return err
 	}
+	secretRefs, err := parseSecretAllowances(opts.MCPAllowSecret, adapter.tasks)
+	if err != nil {
+		return err
+	}
 	if err := checkTaskNames("--allow", allow, adapter.tasks); err != nil {
 		return err
 	}
@@ -268,6 +272,8 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 		opts:      opts,
 		runefile:  runefile,
 		granted:   granted,
+		secrets:   secretRefs,
+		approved:  adapter.ident,
 		allow:     allow,
 		deny:      deny,
 		flagLimit: flagLimit,
