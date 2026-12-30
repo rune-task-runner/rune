@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -881,7 +882,14 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 		// A body cancelled before it started gets no report, as in the
 		// sandbox; its error is still the one returned.
 		cancelled := e.ctx.Err()
-		err = e.runExecutor(task, sel, lines, dir, env, stdout, stderr)
+		run := func(program func(context.Context, *exec.Cmd) error) error {
+			return e.runExecutor(task, sel, lines, dir, env, stdout, stderr, program)
+		}
+		if creds != nil {
+			err = e.runWithSecrets(run)
+		} else {
+			err = run(nil)
+		}
 		if cancelled != nil {
 			finishProblems(&bodyNotRunError{err: cancelled})
 		} else {
@@ -922,7 +930,8 @@ func (e *engine) bodyEnv(task *ast.Task, params eval.Args, creds *taskSecrets, e
 }
 
 // runExecutor runs a body in this process with the executor selected for it.
-func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
+// program, when set, runs each program the body's executor starts.
+func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer, program func(context.Context, *exec.Cmd) error) error {
 	switch sel.Kind {
 	case rt.KindAgent:
 		return e.executeAgent(task, lines, dir, env, stdout, stderr)
@@ -935,6 +944,7 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 			Env:       env,
 			Quiet:     e.settings.Quiet || e.opts.Quiet,
 			EchoStyle: func(s string) string { return e.theme.Muted.Render(s) },
+			Run:       program,
 		})
 	case rt.KindInterp:
 		script := joinBody(lines)
@@ -948,6 +958,7 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 			Stderr: stderr,
 			Dir:    dir,
 			Env:    env,
+			Run:    program,
 		})
 	}
 	return &UsageError{Err: errorf("executor %q is not supported yet", sel.Display)}
@@ -1223,6 +1234,14 @@ func resolveWorkDir(runefile, setting string) string {
 	return filepath.Join(base, setting)
 }
 
+// dotenvPath is the file of `set dotenv`.
+func dotenvPath(settings config.Settings, root string) string {
+	if filepath.IsAbs(settings.Dotenv) {
+		return settings.Dotenv
+	}
+	return filepath.Join(root, settings.Dotenv)
+}
+
 // buildEnv assembles the task environment: the inherited process environment,
 // any `set dotenv` file, plus — when `set export` is active — every
 // successfully-resolved module variable.
@@ -1232,11 +1251,7 @@ func resolveWorkDir(runefile, setting string) string {
 func buildEnv(settings config.Settings, scope *eval.Scope, root string) (env, dotenvPairs []string) {
 	env = os.Environ()
 	if settings.Dotenv != "" {
-		path := settings.Dotenv
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
-		}
-		if pairs, err := dotenv.Load(path); err == nil {
+		if pairs, err := dotenv.Load(dotenvPath(settings, root)); err == nil {
 			dotenvPairs = pairs
 			env = append(env, pairs...)
 		}

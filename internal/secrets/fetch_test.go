@@ -55,7 +55,7 @@ func newFake(t *testing.T, answer func(call string) reply) *fake {
 	installPrograms(t, "aws", "vault", "op", "gcloud")
 	f := &fake{}
 	f.Fetcher = &Fetcher{
-		Env:  []string{"HOME=/home/op", "AWS_ACCESS_KEY_ID=AMBIENT", "AWS_PROFILE=ambient", "AWS_CONTAINER_CREDENTIALS_FULL_URI=http://role", "AWS_EC2_METADATA_DISABLED=false", "VAULT_ADDR=https://vault"},
+		Env:  []string{"HOME=/home/op", "AWS_ACCESS_KEY_ID=AMBIENT", "AWS_PROFILE=ambient", "AWS_BEARER_TOKEN_BEDROCK=ambient", "AWS_CONTAINER_CREDENTIALS_FULL_URI=http://role", "AWS_EC2_METADATA_DISABLED=false", "VAULT_ADDR=https://vault"},
 		Warn: func(format string, args ...any) { f.warnings = append(f.warnings, fmt.Sprintf(format, args...)) },
 		Run: func(ctx context.Context, cmd *exec.Cmd) error {
 			name := strings.TrimSuffix(filepath.Base(cmd.Path), ".exe")
@@ -156,7 +156,7 @@ func TestFetchAWS(t *testing.T) {
 		t.Errorf("the program runs in %q, want %q", f.dirs[0], home)
 	}
 	base := []string{"A=1"}
-	for _, name := range AWSVariables {
+	for _, name := range append(slices.Clone(awsVariables), "AWS_BEARER_TOKEN_BEDROCK", "AWS_BEARER_TOKEN_OTHER") {
 		base = append(base, name+"=ambient")
 	}
 	want := []string{"A=1", "AWS_ACCESS_KEY_ID=AKIAEXAMPLE", "AWS_SECRET_ACCESS_KEY=aws-secret-key", "AWS_SESSION_TOKEN=aws-session-token", "AWS_CREDENTIAL_EXPIRATION=" + end}
@@ -392,5 +392,103 @@ func TestFetchWithoutAHome(t *testing.T) {
 	}
 	if want := os.Getenv("PATH"); f.dirs[0] != want {
 		t.Errorf("the program runs in %q, want %q", f.dirs[0], want)
+	}
+}
+
+func TestIsAWSVariable(t *testing.T) {
+	for name, want := range map[string]bool{
+		"AWS_PROFILE": true, "AWS_BEARER_TOKEN_BEDROCK": true, "AWS_REGION": false, "AWS_BEARER_TOKEN_": false, "BEDROCK": false,
+		"aws_session_token": runtime.GOOS == "windows", "aws_bearer_token_bedrock": runtime.GOOS == "windows",
+	} {
+		if got := IsAWSVariable(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// FR-014: a relative directory means another one where the program runs.
+func TestFetchPathHasNoRelativeDirectory(t *testing.T) {
+	f := newFake(t, func(string) reply { return reply{out: `{"payload":{"data":"czNjcmV0"}}`} })
+	f.Project = t.TempDir()
+	outside, sep := os.Getenv("PATH"), string(filepath.ListSeparator)
+	f.Env = []string{
+		"PATH=" + strings.Join([]string{"checkout/bin", outside, ".", ""}, sep),
+		"PYTHONPATH=src",
+		"CLOUDSDK_PYTHON=" + filepath.Join("bin", "python"),
+		"CLOUDSDK_PYTHON=python3",
+	}
+	if _, err := f.Fetch(t.Context(), []Binding{bind(t, "X", gcpRef)}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"PATH=" + outside, "PYTHONPATH=", "CLOUDSDK_PYTHON=", "CLOUDSDK_PYTHON=python3"}; !slices.Equal(f.envs[0], want) {
+		t.Errorf("env %q, want %q", f.envs[0], want)
+	}
+}
+
+// A home inside the project, or a relative one, is not where it runs.
+func TestFetchHomeInsideTheProject(t *testing.T) {
+	f := newFake(t, func(string) reply { return reply{out: `{"data":{"password":"s3cret"}}`} })
+	f.Project = t.TempDir()
+	for i, home := range []string{f.Project, filepath.Join(f.Project, "home"), "home"} {
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		if _, err := f.Fetch(t.Context(), []Binding{bind(t, "X", vRef)}); err != nil {
+			t.Fatal(err)
+		}
+		if want := os.Getenv("PATH"); f.dirs[i] != want {
+			t.Errorf("home %q: runs in %q, want %q", home, f.dirs[i], want)
+		}
+	}
+}
+
+// A task can replace a link in the project, wherever it leads.
+func TestFetchProgramLinkInsideTheProject(t *testing.T) {
+	f := newFake(t, func(string) reply { return reply{} })
+	outside := os.Getenv("PATH")
+	f.Project = t.TempDir()
+	name := "vault"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.Symlink(filepath.Join(outside, name), filepath.Join(f.Project, name)); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	link := filepath.Join(t.TempDir(), "bin")
+	if err := os.Symlink(f.Project, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", link)
+	if _, err := f.Fetch(t.Context(), []Binding{bind(t, "X", vRef)}); err == nil || !strings.Contains(err.Error(), "inside the project") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// Both ends of a chain of links are outside the project, and a task can still
+// replace the link in the middle.
+func TestFetchProgramLinkThroughTheProject(t *testing.T) {
+	f := newFake(t, func(string) reply { return reply{} })
+	outside := os.Getenv("PATH")
+	f.Project = t.TempDir()
+	name := "vault"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.Symlink(filepath.Join(outside, name), filepath.Join(f.Project, name)); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(filepath.Join(f.Project, name), filepath.Join(bin, name)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	if _, err := f.Fetch(t.Context(), []Binding{bind(t, "X", vRef)}); err == nil || !strings.Contains(err.Error(), "inside the project") {
+		t.Errorf("error = %v", err)
+	}
+	loop := filepath.Join(bin, "loop")
+	if err := os.Symlink("loop", loop); err != nil {
+		t.Fatal(err)
+	}
+	if !f.inProject(loop) {
+		t.Error("a link that leads nowhere was found outside the project")
 	}
 }

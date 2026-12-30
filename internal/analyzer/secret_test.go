@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -43,6 +44,8 @@ func TestSecretRejected(t *testing.T) {
 		{"interpolation", `[secret("A", from="aws-sso:{{env}}")]` + body, wantDiag{"from is fixed text: no argument or variable can choose a secret", `"aws-sso:{{env}}"`, 1}},
 		{"aws in another name", `[secret("KEY", from="aws-sso:prod")]` + body, wantDiag{"aws-sso: gives AWS credentials: bind it to AWS_PROFILE", `"KEY"`, 1}},
 		{"profile from another", `[secret("AWS_PROFILE", from="op://a/b/c")]` + body, wantDiag{"AWS_PROFILE holds a profile, not a credential: bind it from aws-sso:", `"AWS_PROFILE"`, 1}},
+		{"the mark of an agent's run", `[secret("RUNE_AGENT_RUN", from="op://a/b/c")]` + body, wantDiag{`"RUNE_AGENT_RUN" is a variable Rune sets`, `"RUNE_AGENT_RUN"`, 1}},
+		{"a token in the bundle", "[secret(\"AWS_BEARER_TOKEN_BEDROCK\", from=\"op://a/b/c\")]\n[secret(\"AWS_PROFILE\", from=\"aws-sso:p\")]" + body, wantDiag{`"AWS_BEARER_TOKEN_BEDROCK" is one of the variables AWS_PROFILE sets`, `"AWS_BEARER_TOKEN_BEDROCK"`, 1}},
 		{"twice", ok + "\n" + ok + body, wantDiag{`variable "A" is set twice`, `"A"`, 2}},
 		{"env too", ok + "\n[env(\"A\", \"1\")]" + body, wantDiag{`variable "A" is set twice`, `"A"`, 1}},
 		{"in the bundle", "[secret(\"AWS_SESSION_TOKEN\", from=\"op://a/b/c\")]\n[secret(\"AWS_PROFILE\", from=\"aws-sso:p\")]" + body, wantDiag{`"AWS_SESSION_TOKEN" is one of the variables AWS_PROFILE sets`, `"AWS_SESSION_TOKEN"`, 1}},
@@ -75,5 +78,29 @@ func TestSecretRejected(t *testing.T) {
 	got := analyzeDiags(t, `[secret("A", form="op://a/b/c")]`+body)
 	if len(got) != 2 || !strings.Contains(got[0].Message, `unknown [secret] argument "form" (expected from) (did you mean "from"?)`) {
 		t.Errorf("misspelled from: %v", got)
+	}
+}
+
+// Windows has one variable where other systems have two.
+func TestSecretNamesThatDifferInCase(t *testing.T) {
+	const a, aws = `[secret("TOKEN", from="op://a/b/c")]`, `[secret("AWS_PROFILE", from="aws-sso:p")]`
+	for src, want := range map[string]string{
+		a + "\n" + `[secret("token", from="op://a/b/d")]`:               `variable "token" is set twice`,
+		`[env("token", "x")]` + "\n" + a:                                `variable "TOKEN" is set twice`,
+		aws + "\n" + `[secret("aws_session_token", from="op://a/b/c")]`: `"aws_session_token" is one of the variables AWS_PROFILE sets`,
+		aws + "\n" + `[env("aws_session_token", "x")]`:                  `"aws_session_token" is one of the variables AWS_PROFILE sets`,
+		`[secret("aws_profile", from="op://a/b/c")]`:                    "AWS_PROFILE holds a profile, not a credential: bind it from aws-sso:",
+		`[secret("rune_agent_run", from="op://a/b/c")]`:                 `"rune_agent_run" is a variable Rune sets`,
+	} {
+		got := analyzeDiags(t, src+"\nt:\n    @x\n")
+		if runtime.GOOS != "windows" {
+			if got.HasErrors() {
+				t.Errorf("%s: %v", src, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Message != want {
+			t.Errorf("%s: %v, want %q", src, got, want)
+		}
 	}
 }

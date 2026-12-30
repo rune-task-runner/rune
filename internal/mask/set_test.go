@@ -256,3 +256,20 @@ func TestGrowingIsNeverEmpty(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A growing set tells what was added from what it began with, in a copy too.
+func TestMaskAdded(t *testing.T) {
+	base := NewSet([]string{"API_TOKEN=from-env"}, nil, nil)
+	g := base.Growing()
+	g.Add("fetched")
+	for name, s := range map[string]*Set{"growing": g, "a copy": g.Growing()} {
+		if got := s.MaskAdded("from-env fetched"); got != "from-env ***" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for name, s := range map[string]*Set{"nil": nil, "fixed": base, "nothing added": base.Growing()} {
+		if got := s.MaskAdded("from-env fetched"); got != "from-env fetched" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

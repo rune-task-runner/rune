@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -9,16 +10,38 @@ import (
 // lease is a credential that ends. Only Vault's have an id and can be
 // renewed and revoked.
 type lease struct {
-	ref       Ref
-	id        string
-	expires   time.Time // zero when Vault gave no duration
+	ref Ref
+	id  string
+
+	mu        sync.Mutex // the renewal changes what follows
+	expires   time.Time  // zero when Vault gave no duration
 	renewable bool
 }
 
-func (l *lease) ends() bool { return !l.expires.IsZero() }
+// left is how long l lasts and whether it can be renewed. ends is false for
+// one without an end.
+func (l *lease) left() (left time.Duration, renewable, ends bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return time.Until(l.expires), l.renewable, !l.expires.IsZero()
+}
+
+// check refuses a credential that a body could not use for long. A nil lease
+// is a secret that has no end.
+func (l *lease) check() error {
+	if l == nil {
+		return nil
+	}
+	if left, renewable, ends := l.left(); ends && (left <= 0 || (!renewable && left < minLeft)) {
+		return errors.New("the credential has expired or ends within a minute")
+	}
+	return nil
+}
 
 // extend takes over the duration of an answer Vault gave at now.
 func (l *lease) extend(v vaultAnswer, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	before := l.expires
 	l.expires, l.renewable = time.Time{}, false
 	if v.LeaseDuration <= 0 {
@@ -30,28 +53,25 @@ func (l *lease) extend(v vaultAnswer, now time.Time) {
 	l.renewable = v.Renewable && (before.IsZero() || l.expires.Sub(before) >= time.Second)
 }
 
-// keep renews the leases until Release.
-func (c *Credentials) keep(ctx context.Context) {
+// keeper returns the function that has a lease renewed from now until
+// Release, also while other secrets are still being read.
+func (c *Credentials) keeper(ctx context.Context) func(*lease) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	for _, l := range c.leases {
-		if l.renewable {
-			wg.Go(func() { c.f.renew(ctx, l) })
-		}
-	}
 	c.stop = func() {
 		cancel()
 		wg.Wait()
 	}
+	return func(l *lease) { wg.Go(func() { c.f.renew(ctx, l) }) }
 }
 
 // renew extends l each time half of what is left of it has passed. A renewal
 // that failed is tried again the same way, until too little is left.
 func (f *Fetcher) renew(ctx context.Context, l *lease) {
 	warned := false
-	for l.renewable {
-		left := time.Until(l.expires)
-		if left < time.Second {
+	for {
+		left, renewable, _ := l.left()
+		if !renewable || left < time.Second {
 			return
 		}
 		select {
@@ -91,12 +111,12 @@ func (c *Credentials) Release(ctx context.Context) {
 	// At once: a server that stops waits only as long as one of them takes.
 	var wg sync.WaitGroup
 	for _, l := range c.leases {
-		// Without this the warning would come for a credential that was
-		// refused because it had expired.
-		if c.stop != nil && l.ends() && !time.Now().Before(l.expires) {
+		// Not for a credential that was refused because it had expired.
+		if left, _, ends := l.left(); c.used && ends && left <= 0 {
 			c.f.warnf("the credential of %s expired while the task ran", l.ref)
-			continue
 		}
+		// Revoked all the same: Vault can have extended the lease in a
+		// renewal whose answer did not arrive.
 		if l.id == "" {
 			continue
 		}

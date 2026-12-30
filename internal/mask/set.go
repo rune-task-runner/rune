@@ -44,6 +44,7 @@ var builtinUnmasked = map[string]struct{}{
 type Set struct {
 	values  atomic.Pointer[values] // nil means none
 	growing bool
+	added   *Set       // only what Add got; nil unless growing
 	addMu   sync.Mutex // serializes Add
 }
 
@@ -105,9 +106,12 @@ func newValues(entries [][]byte) *values {
 // secrets after its writers were made (spec 067). s may be nil. The copy is
 // never Empty, so nothing that masks with it is skipped.
 func (s *Set) Growing() *Set {
-	g := &Set{growing: true}
+	g := &Set{growing: true, added: &Set{}}
 	if s != nil {
 		g.values.Store(s.values.Load())
+		if s.added != nil {
+			g.added.values.Store(s.added.values.Load())
+		}
 	}
 	return g
 }
@@ -117,6 +121,11 @@ func (s *Set) Growing() *Set {
 func (s *Set) Add(secrets ...string) {
 	s.addMu.Lock()
 	defer s.addMu.Unlock()
+	s.extend(secrets)
+	s.added.extend(secrets)
+}
+
+func (s *Set) extend(secrets []string) {
 	var entries [][]byte
 	if v := s.values.Load(); v != nil {
 		entries = slices.Clone(v.entries)
@@ -137,6 +146,15 @@ func (s *Set) Empty() bool { return s == nil || (!s.growing && s.values.Load() =
 func (s *Set) MaskString(in string) string {
 	out, _ := s.scan([]byte(in), true)
 	return string(out)
+}
+
+// MaskAdded is MaskString for the values Add got, and no others: an agent's
+// prompt may hold a secret its author wrote into it, but none a task fetched.
+func (s *Set) MaskAdded(in string) string {
+	if s == nil || s.added == nil {
+		return in
+	}
+	return s.added.MaskString(in)
 }
 
 // scan masks buf, returning the emittable output and the retained tail: the

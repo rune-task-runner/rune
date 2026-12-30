@@ -242,7 +242,7 @@ revocation, for a task that passes, one that fails and one that is cancelled.
 - **FR-017**: Credentials that are expired, or that end within a minute and cannot be renewed, MUST be
   refused; one that expired
   during the task MUST be reported in a warning.
-- **FR-018**: A lease MUST be renewed while its task runs, for as long as the provider extends it,
+- **FR-018**: A lease MUST be renewed from when it is read until its task ends, for as long as the provider extends it,
   and revoked after the task on every way out. Failures MUST be warnings.
 
 **Masking**

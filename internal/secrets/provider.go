@@ -6,19 +6,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
 
-// AWSVariables are the variables that say which AWS identity a program has.
-// The credentials of AWS_PROFILE replace all of them in a body, and the aws
-// program is run without them, so that only the profile decides.
-var AWSVariables = []string{
+// awsVariables are the variables that say which AWS identity a program has,
+// with those of awsBearerPrefix.
+var awsVariables = []string{
 	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_CREDENTIAL_EXPIRATION",
 	AWSProfile, "AWS_DEFAULT_PROFILE", "AWS_SECURITY_TOKEN",
 	"AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME", "AWS_WEB_IDENTITY_TOKEN_FILE",
 	"AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI",
 	"AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+}
+
+// awsBearerPrefix starts the variables that hold a token for one service, such
+// as AWS_BEARER_TOKEN_BEDROCK. The AWS SDKs prefer it to the access keys.
+const awsBearerPrefix = "AWS_BEARER_TOKEN_"
+
+// IsAWSVariable reports whether name says which AWS identity a program has.
+// The credentials of AWS_PROFILE replace every such variable in a body, and
+// the aws program is run without them, so that only the profile decides.
+func IsAWSVariable(name string) bool {
+	return (len(name) > len(awsBearerPrefix) && SameName(name[:len(awsBearerPrefix)], awsBearerPrefix)) ||
+		slices.ContainsFunc(awsVariables, func(v string) bool { return SameName(v, name) })
 }
 
 // errUnreadable is an answer that is not what the program is documented to

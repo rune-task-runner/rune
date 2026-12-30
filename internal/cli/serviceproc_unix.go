@@ -47,6 +47,15 @@ func (t *procTree) kill() {
 	}
 }
 
+// interrupt asks every process of the group to end, as Ctrl-C does, and
+// reports whether it could.
+func (t *procTree) interrupt() bool {
+	return t.pgid > 0 && syscall.Kill(-t.pgid, syscall.SIGINT) == nil
+}
+
+// keep lets what is left of the tree outlive release, as a group does.
+func (t *procTree) keep() {}
+
 // release frees what the tree holds. A process group holds nothing.
 func (t *procTree) release() {}
 

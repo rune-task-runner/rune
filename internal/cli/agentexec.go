@@ -49,7 +49,7 @@ func (e *engine) executeAgent(task *ast.Task, lines []shell.Line, dir string, en
 		}
 	}
 
-	finalText, err := agent.CLIProvider{}.Run(e.ctx, buildAgentPrompt(contextText, joinBody(lines)), opts)
+	finalText, err := agent.CLIProvider{}.Run(e.ctx, buildAgentPrompt(contextText, e.agentPrompt(lines)), opts)
 	finish(err)
 	if err != nil {
 		return err
@@ -170,6 +170,12 @@ func (e *engine) newAgentAdapter() *mcpAdapter {
 		stderr:    operatorStderr(e.opts.Stderr),
 		receipts:  e.receiptSigner(),
 	}
+}
+
+// agentPrompt is the body of an (agent) task without what this run fetched: a
+// dependency can have left it in a file the body reads (spec 067 FR-007).
+func (e *engine) agentPrompt(lines []shell.Line) string {
+	return e.secrets.MaskAdded(joinBody(lines))
 }
 
 // buildAgentPrompt assembles the provider prompt: when the [context] hook

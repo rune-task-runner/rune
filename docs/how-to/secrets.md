@@ -29,7 +29,8 @@ Rune masks every fetched value as `***` in everything it prints or returns, and
 
 Rune runs the provider's own command line program, which must be on your `PATH`. Sign in before
 you run the task: Rune never starts a sign-in. The program runs without the directories of your
-project on its `PATH`, so it cannot pick up an interpreter a task wrote there.
+project, and without relative ones, on its `PATH`, so it cannot pick up an interpreter a task
+wrote there.
 
 | Reference | Gives | Program | Sign in |
 |---|---|---|---|
@@ -44,7 +45,7 @@ Write names, not values: the reference is in the Runefile and in error messages.
 **AWS.** Bind `aws-sso:` to `AWS_PROFILE`. The body does not get that variable: it gets
 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and
 `AWS_CREDENTIAL_EXPIRATION` for the profile, and every other AWS identity variable of your shell
-is removed. The region is not part of the credentials: set `AWS_REGION` with `[env]`.
+is removed, the `AWS_BEARER_TOKEN_...` ones included. The region is not part of the credentials: set `AWS_REGION` with `[env]`.
 The role of the EC2 instance or container Rune runs on is never used, so a profile that takes its
 credentials from there (`credential_source`) does not work here.
 
@@ -62,9 +63,12 @@ from the Runefile or its dotenv file.
    the `||` hooks.
 3. The body and its check run.
 4. Rune revokes a Vault lease, also when the task failed or was cancelled, before the hooks run.
+   A cancelled body that does not end is waited for 6 seconds.
+   When an agent's call is cancelled, its programs get an interrupt and 2 seconds to clean up.
+   Windows has no such interrupt, so there they are ended at once.
 
 A Vault lease that can be renewed is renewed while the task runs. A renewal or a revocation that
-fails is a warning. AWS credentials are not renewed: give the profile a session that is longer
+fails is a warning, which an MCP server also prints on its own standard error. AWS credentials are not renewed: give the profile a session that is longer
 than the task. A credential that cannot be renewed and ends within a minute is refused.
 
 `--list`, `--dry-run` and `rune analyze` fetch nothing, and neither does a [cached](caching.md)
@@ -99,8 +103,8 @@ rune mcp --allow-secret deploy=aws-sso:prod-deployer \
          --allow-secret 'deploy=vault:database/creds/app#password'
 ```
 
-The allowance holds for the Runefile and settings the server started with. When either changes,
-Rune refuses the task's secrets until you restart the server, so an agent that edits the Runefile
+The allowance holds for the Runefile, the settings and the `set dotenv` file the server started
+with. When one changes, Rune refuses the task's secrets until you restart the server, so an agent that edits the Runefile
 cannot use them. Undoing the change restores them. See
 [Secrets for a call](../mcp.md#secrets-for-a-call).
 
@@ -117,6 +121,8 @@ deployment still needs `[network]`.
 
 ## Limits
 
+- **`gcloud` finds Python on your `PATH`.** Rune drops the project's directories from it, but does
+  not follow a `python3` link in another directory. Do not link one to the project's `.venv`.
 - **You trust the task's code.** The body has the credential and can send it anywhere it can
   reach. Rune checks the Runefile, not the scripts it runs: an agent that can edit
   `scripts/deploy.sh` can use what `deploy` gets. Review such scripts, or keep them where the
@@ -134,7 +140,8 @@ deployment still needs `[network]`.
 ## What it cannot be combined with
 
 An `(agent)` task would hand the credential to its agent, and a `[service]` outlives it. Both are
-static errors (`RUNE2027`). A service can depend on a task that has a `[secret]`.
+static errors (`RUNE2027`), and so is a secret called `RUNE_AGENT_RUN`, which Rune sets itself. A
+service can depend on a task that has a `[secret]`.
 
 ---
 

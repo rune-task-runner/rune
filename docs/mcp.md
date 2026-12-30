@@ -729,8 +729,8 @@ through a dependency or a hook:
 task "deploy" was not run: it uses the secret aws-sso:prod-deployer, which the operator has not allowed; they can start the server with --allow-secret deploy=aws-sso:prod-deployer
 ```
 
-- **An allowance ends with a change.** It holds for the Runefile, its imports and its settings
-  as they were at start. After a [reload](#reloading) of a changed one every task that reaches a
+- **An allowance ends with a change.** It holds for the Runefile, its imports, its settings and
+  its `set dotenv` file as they were at start. After a [reload](#reloading) of a changed one every task that reaches a
   secret is refused, and the other tasks run. Check the change and restart the server, or undo it.
 - **It approves nothing else.** `[agent-allow]`, `[confirm]` and the sandbox apply first, and
   nothing is fetched for a call they refuse.
@@ -1039,7 +1039,9 @@ reloaded Runefile: 1 tool added, 0 removed, 0 changed
   successful reload, and sessions that start later receive its new output. A session that is
   already open keeps the instructions it was given, so on stdio the task is not run again.
 - **What is not watched.** `.env` files and the scripts your tasks call. A reload reads
-  `.env` files again, but a change to one does not start a reload.
+  `.env` files again, but a change to one does not start a reload. The exception is a Runefile
+  with a [`[secret]`](#secrets-for-a-call): its `set dotenv` file is watched, since a change to
+  it ends what the operator allowed.
 
 With reloading, whoever can write the Runefile can change what a tool runs while the server
 is up. `[confirm]` tasks still need `--allow-destructive` by name or your approval of the
@@ -1770,8 +1772,8 @@ plan fails in the tool. It does not undo a partial apply.
 - A version manager's shim keeps one identity across the versions it selects, because the
   tool's identity is the executable the name resolves to.
 - A dotenv file edited under a running server changes nothing for that server until it
-  restarts. The file is not watched, and the server keeps the configuration it loaded, so its
-  own plans stay valid for it. The command line, and a server started or reloaded since, read
+  restarts. The file is watched only when a task has a [`[secret]`](#secrets-for-a-call), and
+  otherwise the server keeps the configuration it loaded, so its own plans stay valid for it. The command line, and a server started or reloaded since, read
   the changed file and refuse the apply: the configuration changed.
 
 **Trusted execution assumptions.**

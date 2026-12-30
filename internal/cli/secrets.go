@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rune-task-runner/rune/internal/ast"
 	"github.com/rune-task-runner/rune/internal/mask"
@@ -116,7 +117,7 @@ func (s *taskSecrets) fetch() error {
 		}
 		bindings[i] = secrets.Binding{Name: spec.Name, Ref: ref}
 	}
-	f := &secrets.Fetcher{Env: os.Environ(), Project: e.root, Warn: e.Warnf, Run: runProvider}
+	f := &secrets.Fetcher{Env: os.Environ(), Project: e.root, Warn: e.leaseWarnf, Run: runProvider}
 	creds, err := f.Fetch(e.ctx, bindings)
 	if err != nil {
 		return &bodyNotRunError{err: err}
@@ -126,9 +127,43 @@ func (s *taskSecrets) fetch() error {
 	return nil
 }
 
+// leaseWarnf is Warnf that tells the operator of a server too: the result of a
+// call can drop what it printed, or reach nobody.
+func (e *engine) leaseWarnf(format string, args ...any) {
+	e.Warnf(format, args...)
+	if e.operatorErr != nil {
+		fmt.Fprintf(e.operatorErr, "warning: %s\n", e.maskFunc()(fmt.Sprintf(format, args...)))
+	}
+}
+
+// runWithSecrets runs a body that has credentials with run. When the call or
+// the run is cancelled it returns within abandonDelay, so that they are given
+// back even if a program the body started does not end.
+//
+// The programs of an agent's call are each ended with what they started. A
+// person's are not put in process groups of their own: such a program could
+// not read the terminal, and Ctrl-C reaches it as it is.
+func (e *engine) runWithSecrets(run func(program func(context.Context, *exec.Cmd) error) error) error {
+	var program func(context.Context, *exec.Cmd) error
+	if e.surface == surfaceMCP {
+		program = runBodyTree
+	}
+	return abandonable(e.ctx, func() error { return run(program) })
+}
+
+// runBodyTree is runTree for a program of a body: it is asked to end first,
+// and what it leaves behind is waited for unless ctx ends.
+func runBodyTree(ctx context.Context, cmd *exec.Cmd) error {
+	return runInTree(ctx, cmd, ownTree(cmd), 0, bodyGrace)
+}
+
+// bodyGrace is how long a program has after the interrupt. It is what the
+// built-in shell gives one.
+const bodyGrace = 2 * time.Second
+
 // runProvider is runTree for a provider's program, which gets no terminal.
 func runProvider(ctx context.Context, cmd *exec.Cmd) error {
-	return runInTree(ctx, cmd, ownSession(cmd))
+	return runInTree(ctx, cmd, ownSession(cmd), workerWaitDelay, 0)
 }
 
 // fetchSecrets is fetch for the run of task, reporting a failure the way

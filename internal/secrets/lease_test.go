@@ -68,7 +68,8 @@ func TestLeaseThatIsNotExtended(t *testing.T) {
 		}
 		time.Sleep(2 * time.Minute)
 		creds.Release(t.Context())
-		if want := []string{readCall, renewCall}; !slices.Equal(f.calls, want) {
+		// It is revoked too: only Vault knows whether it has ended.
+		if want := []string{readCall, renewCall, revokeCall}; !slices.Equal(f.calls, want) {
 			t.Errorf("calls %q, want %q", f.calls, want)
 		}
 		if len(f.warnings) != 1 || f.warnings[0] != "the credential of vault:database/creds/app expired while the task ran" {
@@ -224,4 +225,82 @@ func TestLeasesAreRevokedAtOnce(t *testing.T) {
 			t.Errorf("took %s, %d revocations, %d warnings", took, revoked.Load(), warned.Load())
 		}
 	})
+}
+
+// A renewal whose answer was lost can have extended the lease: it is revoked
+// although it looks expired.
+func TestLeaseIsRevokedAfterItsEstimatedEnd(t *testing.T) {
+	f := newFake(t, func(call string) reply {
+		if call == renewCall {
+			return reply{out: "cut off"}
+		}
+		return reply{out: leaseJSON(60, true)}
+	})
+	b := leased(t)
+	synctest.Test(t, func(t *testing.T) {
+		creds, err := f.Fetch(t.Context(), b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Minute)
+		creds.Release(t.Context())
+	})
+	if f.calls[len(f.calls)-1] != revokeCall {
+		t.Errorf("calls %q", f.calls)
+	}
+	if n := len(f.warnings); n != 2 || !strings.Contains(f.warnings[1], "expired while the task ran") {
+		t.Errorf("warnings %q", f.warnings)
+	}
+}
+
+// FR-017, FR-018: a lease is renewed, and its end looked at again, while the
+// other secrets are read.
+func TestLeaseDuringALaterRead(t *testing.T) {
+	const refused = "secret P (vault:database/creds/app#password): the credential has expired or ends within a minute"
+	for _, c := range []struct {
+		name      string
+		seconds   int
+		renewable bool
+		failing   bool
+		want      string
+	}{
+		{"renewed", 10, true, false, ""},
+		{"not renewable", 70, false, false, refused},
+		{"renewal fails", 10, true, true, refused},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var renewals atomic.Int32
+			var revoked atomic.Bool
+			f := newFake(t, nil)
+			f.Run = func(_ context.Context, cmd *exec.Cmd) error {
+				switch call := strings.Join(cmd.Args[1:], " "); {
+				case strings.HasPrefix(call, "lease renew"):
+					renewals.Add(1)
+					if c.failing {
+						return &exec.ExitError{}
+					}
+				case strings.HasPrefix(call, "lease revoke"):
+					revoked.Store(true)
+				case strings.HasPrefix(call, "read --no-newline"):
+					time.Sleep(15 * time.Second)
+					_, _ = cmd.Stdout.Write([]byte("op-value"))
+					return nil
+				}
+				_, _ = cmd.Stdout.Write([]byte(leaseJSON(c.seconds, c.renewable)))
+				return nil
+			}
+			f.Warn = nil
+			b := append(leased(t), bind(t, "X", opRef))
+			synctest.Test(t, func(t *testing.T) {
+				creds, err := f.Fetch(t.Context(), b)
+				if (err == nil) != (c.want == "") || (err != nil && err.Error() != c.want) {
+					t.Errorf("error = %v, want %q", err, c.want)
+				}
+				if (renewals.Load() > 0) != c.renewable || revoked.Load() != (err != nil) {
+					t.Errorf("%d renewals, revoked %v", renewals.Load(), revoked.Load())
+				}
+				creds.Release(t.Context())
+			})
+		})
+	}
 }

@@ -32,18 +32,21 @@ type pathRecorder struct {
 	// read holds the recorded files a load got the content of. The others
 	// were looked for and not found.
 	read map[string]bool
+	// beside are the recorded files that are watched and no part of the
+	// Runefile.
+	beside map[string]bool
 }
 
 // found lists the files the load read, the Runefile first.
 func (r *pathRecorder) found() []string {
-	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return !r.read[path] })
+	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return !r.read[path] || r.beside[path] })
 }
 
 // notFound lists the files the load looked for and did not find: the
 // candidate names of a module found under a later name, and optional
 // imports. A task that creates one changes the next load (spec 053).
 func (r *pathRecorder) notFound() []string {
-	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return r.read[path] })
+	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return r.read[path] || r.beside[path] })
 }
 
 // addRead records the Runefile itself, which a load reads before it has a
@@ -51,6 +54,23 @@ func (r *pathRecorder) notFound() []string {
 func (r *pathRecorder) addRead(path string) {
 	r.add(path)
 	r.markRead(path)
+}
+
+// addBeside records a file a change of which has to reload the Runefile
+// without being one of its files.
+func (r *pathRecorder) addBeside(path string) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	if _, ok := r.seen[abs]; ok {
+		return
+	}
+	r.add(abs)
+	if r.beside == nil {
+		r.beside = map[string]bool{}
+	}
+	r.beside[abs] = true
 }
 
 // markRead records that the load has the content of path.

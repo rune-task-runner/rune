@@ -80,6 +80,9 @@ func TestTreeKillEndsWhatIgnoresTerm(t *testing.T) {
 func TestProcTreeEdges(t *testing.T) {
 	// A tree that never adopted a worker kills nothing.
 	(&procTree{}).kill()
+	if (&procTree{}).interrupt() {
+		t.Error("an interrupt was sent")
+	}
 	if got := endCommand(42); got != "kill -TERM -42" {
 		t.Errorf("endCommand = %q", got)
 	}

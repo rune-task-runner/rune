@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -53,12 +52,13 @@ type Fetcher struct {
 // Credentials are the fetched secrets of one run of one task.
 type Credentials struct {
 	Env    []string // NAME=value, for the body
-	Drop   []string // variables the body must not have from elsewhere
 	Values []string // what has to be masked
 
 	f      *Fetcher
+	aws    bool // Env has an AWS identity, and the body gets no other
 	leases []*lease
-	stop   func()
+	stop   func() // ends the renewals
+	used   bool   // Fetch gave the credentials to its caller
 }
 
 // Fetch gets every secret, or none: on an error it has given back the leases
@@ -67,14 +67,24 @@ type Credentials struct {
 // it uses anything, and calls Release when the task has ended.
 func (f *Fetcher) Fetch(ctx context.Context, bindings []Binding) (*Credentials, error) {
 	c := &Credentials{f: f}
+	keep := c.keeper(ctx)
 	answers := map[Ref]answer{}
+	refuse := func(b Binding, err error) error {
+		c.Release(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("secret %s (%s): %w", b.Name, b.Ref, err)
+	}
 	for _, b := range bindings {
-		if err := c.add(ctx, b, answers); err != nil {
-			c.Release(ctx)
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			return nil, fmt.Errorf("secret %s (%s): %w", b.Name, b.Ref, err)
+		if err := c.add(ctx, b, answers, keep); err != nil {
+			return nil, refuse(b, err)
+		}
+	}
+	// Again: the later reads took their time.
+	for _, b := range bindings {
+		if err := answers[b.Ref.source()].lease.check(); err != nil {
+			return nil, refuse(b, err)
 		}
 	}
 	// The last read can have ended well just as the run was cancelled.
@@ -82,13 +92,12 @@ func (f *Fetcher) Fetch(ctx context.Context, bindings []Binding) (*Credentials, 
 		c.Release(ctx)
 		return nil, err
 	}
-	c.keep(ctx)
+	c.used = true
 	return c, nil
 }
 
-func (c *Credentials) add(ctx context.Context, b Binding, answers map[Ref]answer) error {
-	source := b.Ref
-	source.Field = ""
+func (c *Credentials) add(ctx context.Context, b Binding, answers map[Ref]answer, keep func(*lease)) error {
+	source := b.Ref.source()
 	a, ok := answers[source]
 	if !ok {
 		var err error
@@ -98,9 +107,10 @@ func (c *Credentials) add(ctx context.Context, b Binding, answers map[Ref]answer
 		answers[source] = a
 		if a.lease != nil {
 			c.leases = append(c.leases, a.lease)
-			if left := time.Until(a.lease.expires); !a.lease.renewable && a.lease.ends() && left < minLeft {
-				return errors.New("the credential has expired or ends within a minute")
+			if err := a.lease.check(); err != nil {
+				return err
 			}
+			keep(a.lease)
 		}
 	}
 	if b.Ref.Provider == ProviderAWS {
@@ -114,7 +124,7 @@ func (c *Credentials) add(ctx context.Context, b Binding, answers map[Ref]answer
 			}
 		}
 		c.Env = append(c.Env, a.aws.env()...)
-		c.Drop = append(c.Drop, AWSVariables...)
+		c.aws = true
 		c.Values = append(c.Values, values...)
 		return nil
 	}
@@ -129,7 +139,6 @@ func (c *Credentials) add(ctx context.Context, b Binding, answers map[Ref]answer
 		return err
 	}
 	c.Env = append(c.Env, b.Name+"="+value)
-	c.Drop = append(c.Drop, b.Name)
 	c.Values = append(c.Values, value)
 	return nil
 }
@@ -155,16 +164,19 @@ func (c *Credentials) Environ(env []string) []string {
 	if c == nil {
 		return env
 	}
-	return append(without(env, c.Drop), c.Env...)
+	return append(without(env, func(name string) bool {
+		return (c.aws && IsAWSVariable(name)) || slices.ContainsFunc(c.Env, func(pair string) bool {
+			set, _, _ := strings.Cut(pair, "=")
+			return SameName(set, name)
+		})
+	}), c.Env...)
 }
 
-// without is a copy of env that lacks the named variables.
-func without(env, names []string) []string {
+// without is a copy of env that lacks the variables drop names.
+func without(env []string, drop func(name string) bool) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(pair string) bool {
 		name, _, _ := strings.Cut(pair, "=")
-		return slices.ContainsFunc(names, func(n string) bool {
-			return n == name || (runtime.GOOS == "windows" && strings.EqualFold(n, name))
-		})
+		return drop(name)
 	})
 }
 
@@ -177,7 +189,7 @@ func (f *Fetcher) run(ctx context.Context, limit time.Duration, ref Ref, args ..
 	if err != nil {
 		return nil, fmt.Errorf("the %s program was not found on the PATH", name)
 	}
-	if path, err = filepath.Abs(path); err != nil || f.inProject(path) {
+	if path, err = filepath.Abs(path); err != nil || f.inProject(path) || f.inProject(filepath.Dir(path)) {
 		return nil, fmt.Errorf("%s was found inside the project, where a task could have put it", name)
 	}
 	limited, cancel := context.WithTimeout(ctx, limit)
@@ -188,13 +200,15 @@ func (f *Fetcher) run(ctx context.Context, limit time.Duration, ref Ref, args ..
 		// For a profile without credentials aws would answer with the role of
 		// the machine it runs on.
 		const noMachineRole = "AWS_EC2_METADATA_DISABLED"
-		cmd.Env = append(without(cmd.Env, append([]string{noMachineRole}, AWSVariables...)), noMachineRole+"=true")
+		cmd.Env = append(without(cmd.Env, func(name string) bool {
+			return SameName(name, noMachineRole) || IsAWSVariable(name)
+		}), noMachineRole+"=true")
 	}
 	cmd.Env = f.outsidePath(cmd.Env)
-	// Without a home it is the program's own directory, which was found to be
-	// outside the project. An empty Dir would be Rune's, often the project.
+	// Without a home outside the project it is the program's own directory,
+	// which was found to be. An empty Dir would be Rune's, often the project.
 	cmd.Dir = filepath.Dir(path)
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) && !f.inProject(home) {
 		cmd.Dir = home
 	}
 	var stdout, stderr capped
@@ -224,31 +238,56 @@ func (f *Fetcher) run(ctx context.Context, limit time.Duration, ref Ref, args ..
 
 // codeVariables name where a provider's program finds its interpreter, its
 // helpers and, as gcloud is written in Python, its modules.
-var codeVariables = []string{"PATH", "PYTHONPATH", "CLOUDSDK_PYTHON"}
+var codeVariables = []string{"PATH", "PYTHONPATH", pythonVariable}
+
+const pythonVariable = "CLOUDSDK_PYTHON"
 
 // outsidePath is env whose codeVariables name nothing in the project, which
-// a task could have written as well as the program.
+// a task could have written as well as the program. A relative directory is
+// dropped too: it would mean another one where the program runs.
 func (f *Fetcher) outsidePath(env []string) []string {
 	env = slices.Clone(env)
 	for i, pair := range env {
 		name, value, _ := strings.Cut(pair, "=")
-		if slices.ContainsFunc(codeVariables, func(n string) bool {
-			return n == name || (runtime.GOOS == "windows" && strings.EqualFold(n, name))
-		}) {
-			dirs := slices.DeleteFunc(filepath.SplitList(value), f.inProject)
+		if slices.ContainsFunc(codeVariables, func(n string) bool { return SameName(n, name) }) {
+			dirs := slices.DeleteFunc(filepath.SplitList(value), func(dir string) bool {
+				if SameName(name, pythonVariable) && dir == filepath.Base(dir) && dir != "." && dir != ".." {
+					return false // a command, which is looked for on the PATH
+				}
+				return !filepath.IsAbs(dir) || f.inProject(dir)
+			})
 			env[i] = name + "=" + strings.Join(dirs, string(filepath.ListSeparator))
 		}
 	}
 	return env
 }
 
-// inProject reports whether the program at path, or the file a link there
-// leads to, lies in the project.
+// inProject reports whether path, or anything a link there leads through or
+// to, lies in the project, where a task could change it.
 func (f *Fetcher) inProject(path string) bool {
 	if f.Project == "" {
 		return false
 	}
-	return sandbox.Within(f.Project, path) || sandbox.Within(sandbox.Resolve(f.Project), sandbox.Resolve(path))
+	project := sandbox.Resolve(f.Project)
+	if sandbox.Within(f.Project, path) || sandbox.Within(project, sandbox.Resolve(path)) {
+		return true
+	}
+	// As many links as Linux follows.
+	for range 40 {
+		dir := sandbox.Resolve(filepath.Dir(path))
+		if sandbox.Within(project, filepath.Join(dir, filepath.Base(path))) {
+			return true
+		}
+		next, err := os.Readlink(path)
+		if err != nil {
+			return false
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(dir, next)
+		}
+		path = next
+	}
+	return true
 }
 
 // capped keeps the first maxOutput bytes written to it. The buffer is not

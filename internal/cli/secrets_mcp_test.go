@@ -131,18 +131,11 @@ func TestSecretAllowanceEndsWithAChange(t *testing.T) {
 		{".env", "A=2\n", "A=1\n"},
 	} {
 		fx.write(c.name, c.changed)
-		// The dotenv file is not watched: a save of the Runefile reads it.
-		if c.name == ".env" {
-			fx.write("Runefile", src)
-		}
 		eventually(c.name+" changed", "changed after the server started")
 		if got := call("plain"); !strings.Contains(got, "plain") {
 			t.Errorf("%s changed: plain gives %q", c.name, got)
 		}
 		fx.write(c.name, c.restored)
-		if c.name == ".env" {
-			fx.write("Runefile", src)
-		}
 		eventually(c.name+" restored", "body")
 	}
 	if n := len(p.calls()); n < 3 {
@@ -313,5 +306,40 @@ func TestSecretInAPlanSummary(t *testing.T) {
 	})
 	if err != nil || shown != "password = ***\n" {
 		t.Errorf("summary %q, err %v", shown, err)
+	}
+}
+
+// FR-018: a [context] task that succeeds drops what it printed on standard
+// error, so the operator is told of a lease that was not given back.
+func TestSecretLeaseWarningReachesTheOperator(t *testing.T) {
+	p := fakeProviders(t)
+	p.answer("vault.out", `{"lease_id":"kv/app/L1","lease_duration":3600,"data":{"password":"`+fetched+`"}}`)
+	p.answer("vault-lease.err", "permission denied "+fetched)
+	a := allowSecrets(adapterFor(t, "[context]\n"+secretAttr+"ctx:\n    @echo ready\n"), "ctx"+secretGrant)
+	var operator, stderr bytes.Buffer
+	a.stderr = &operator
+	if got := a.gatherContext(t.Context(), &stderr); strings.TrimSpace(got) != "ready" {
+		t.Errorf("context %q, stderr %q", got, stderr.String())
+	}
+	if want := "warning: could not revoke the lease of vault:kv/app; it ends by itself: access was denied\n"; operator.String() != want {
+		t.Errorf("the operator read %q, want %q", operator.String(), want)
+	}
+}
+
+// Only a Runefile with a [secret] has its dotenv file watched, and the file is
+// not one of the Runefile's.
+func TestDotenvIsWatchedForSecrets(t *testing.T) {
+	for attr, want := range map[string]int{"": 1, secretAttr: 2} {
+		dir := verifyProject(t, "set dotenv := \".env\"\n"+attr+"t:\n    @echo x\n", map[string]string{".env": "A=1\n"})
+		a, rec, err := loadMCPAdapter(t.Context(), Options{Cwd: dir, Stderr: &bytes.Buffer{}}, filepath.Join(dir, "Runefile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rec.paths) != want || len(a.loaded) != 1 || len(a.missing) != 0 {
+			t.Errorf("%q: watched %q, loaded %q, missing %q", attr, rec.paths, a.loaded, a.missing)
+		}
+		if want == 2 && rec.paths[1] != filepath.Join(dir, ".env") {
+			t.Errorf("watched %q", rec.paths)
+		}
 	}
 }

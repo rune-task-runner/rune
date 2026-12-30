@@ -45,9 +45,10 @@ func TestSecretProviders(t *testing.T) {
 	p.answer("op.out", "op-value")
 	p.answer("gcloud.out", `{"payload":{"data":"Z2NwLXZhbHVl"}}`)
 	t.Setenv("AWS_PROFILE", "ambient")
+	t.Setenv("AWS_BEARER_TOKEN_BEDROCK", "ambient")
 	dir := verifyProject(t, "[secret(\"AWS_PROFILE\", from=\"aws-sso:prod\")]\n"+
 		"[secret(\"OP\", from=\"op://Prod/db/password\")]\n[secret(\"GCP\", from=\"gcp-sm:projects/p/secrets/s/versions/1\")]\n"+
-		"t:\n    @echo \"[$AWS_PROFILE] $AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY $AWS_SESSION_TOKEN $OP $GCP\" > got.txt\n", nil)
+		"t:\n    @echo \"[$AWS_PROFILE$AWS_BEARER_TOKEN_BEDROCK] $AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY $AWS_SESSION_TOKEN $OP $GCP\" > got.txt\n", nil)
 	if _, stderr, err := runVerified(t, dir, Options{}, "t"); err != nil {
 		t.Fatalf("%v: %s", err, stderr)
 	}

@@ -116,6 +116,11 @@ func loadModuleFrom(opts Options, runefile string, allowIgnoreVersion bool, rec 
 		workDir:  resolveWorkDir(runefile, settings.WorkingDir),
 		scope:    scope,
 	}
+	// What the operator allowed ends when the dotenv file changes (spec 067
+	// FR-011). Recorded before it is read, like every file.
+	if settings.Dotenv != "" && usesSecrets(file.Tasks) {
+		rec.addBeside(dotenvPath(settings, root))
+	}
 	var dotenvPairs []string
 	mod.baseEnv, dotenvPairs = buildEnv(settings, scope, root)
 	mod.ident = newPlanIdentity(file, root, settings, dotenvPairs, nil)

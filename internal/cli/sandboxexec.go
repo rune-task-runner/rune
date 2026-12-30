@@ -392,7 +392,7 @@ func (e *engine) runConfined(ctx context.Context, task *ast.Task, sel rt.Selecti
 	case rt.KindAgent:
 		// An agent task reached by an agent's call opens no endpoint and
 		// gathers no context, so its body is the prompt and nothing more.
-		job.Kind, job.Prompt, job.Command = jobAgent, joinBody(lines), e.settings.AgentCmd
+		job.Kind, job.Prompt, job.Command = jobAgent, e.agentPrompt(lines), e.settings.AgentCmd
 	default:
 		return &UsageError{Err: errorf("executor %q is not supported yet", sel.Display)}
 	}

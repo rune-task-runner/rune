@@ -25,7 +25,7 @@ func fakeName(arg0 string) string { return strings.TrimSuffix(filepath.Base(arg0
 func isFakeProvider(arg0 string) bool { return slices.Contains(fakePrograms, fakeName(arg0)) }
 
 // runFakeProvider logs the call, then prints the file NAME.out, or fails with
-// NAME.err. "%" in the answer becomes the number of the process, so that two
+// NAME.err, or NAME-ARG.err for its first argument. "%" in the answer becomes the number of the process, so that two
 // calls can be told apart.
 func runFakeProvider(dir string, args []string) int {
 	name := fakeName(args[0])
@@ -35,9 +35,11 @@ func runFakeProvider(dir string, args []string) int {
 	}
 	fmt.Fprintln(log, strings.Join(append([]string{name}, args[1:]...), " "))
 	_ = log.Close()
-	if text, err := os.ReadFile(filepath.Join(dir, name+".err")); err == nil {
-		_, _ = os.Stderr.Write(text)
-		return 2
+	for _, file := range []string{name + ".err", name + "-" + args[1] + ".err"} {
+		if text, err := os.ReadFile(filepath.Join(dir, file)); err == nil {
+			_, _ = os.Stderr.Write(text)
+			return 2
+		}
 	}
 	text, err := os.ReadFile(filepath.Join(dir, name+".out"))
 	if err != nil {

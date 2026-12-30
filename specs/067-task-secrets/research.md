@@ -50,7 +50,7 @@ that set one of these names next to it are a static error. The region is the aut
 
 **Decision**: the environment Rune was started with, less the AWS identity variables for `aws`; the
 user's home as the directory; no standard input; a process group of its own; 30 seconds. The program
-is looked up on `PATH` and refused when it lies inside the project.
+is looked up on `PATH` and refused when it, or a link that leads to it, lies inside the project.
 
 **Rationale**: a dotenv file or `set export` could set `VAULT_ADDR` and have the operator's token sent
 elsewhere. An agent can write both. Version managers read a file in the working directory, so the
@@ -97,7 +97,8 @@ allowance.
 
 **Rationale**: flags are how the operator grants destructive tasks. The task is part of it, so another
 task cannot use the reference. The digests exist for plans (spec 051) and cover the composed Runefile,
-the settings and the dotenv entries. Values are not split on commas, which references may contain.
+the settings and the dotenv entries. The dotenv file of a Runefile with a `[secret]` is watched for
+it. Values are not split on commas, which references may contain.
 
 **Alternatives**: a file. It needs a format, a place and a rule against being inside the project.
 
@@ -108,9 +109,10 @@ task hold no allowances, so the same check refuses.
 
 ## R10. Leases
 
-**Decision**: a Vault answer with a `lease_id` is a lease. While the task runs it is renewed at half of
+**Decision**: a Vault answer with a `lease_id` is a lease. From when it is read until the task ends it is renewed at half of
 its remaining time, until an answer says it is not renewable or adds less than a second. A renewal that
-fails is a warning once and is tried again at half of what is left. The lease is revoked at the end with a context that ignores the cancellation, 10 seconds at most. KV reads can
+fails is a warning once and is tried again at half of what is left. The lease is revoked at the end with a context that ignores the cancellation, 10 seconds at most,
+also when it looks expired: the answer of a renewal can have been lost. KV reads can
 report a duration without an id: not a lease, not an expiry.
 
 ## R11. Values Rune refuses

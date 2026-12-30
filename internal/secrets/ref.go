@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -24,6 +25,10 @@ const (
 // AWSProfile is the variable that stands for the AWS credentials in a
 // Runefile. A body never gets it.
 const AWSProfile = "AWS_PROFILE"
+
+// AgentRunVariable marks the bodies of an agent's run. No secret can take its
+// place: a rune such a body starts would take itself for a person's.
+const AgentRunVariable = "RUNE_AGENT_RUN"
 
 // Ref is a parsed reference: where a secret is, not the secret.
 type Ref struct {
@@ -40,6 +45,12 @@ func (r Ref) String() string {
 	return r.Provider + ":" + r.Path
 }
 
+// source is what one read of the provider gives: r without its field.
+func (r Ref) source() Ref {
+	r.Field = ""
+	return r
+}
+
 // Each part starts with a character that cannot make it an option of the
 // provider's program.
 var (
@@ -52,6 +63,12 @@ var (
 
 // ValidName reports whether name can be a variable of [secret].
 func ValidName(name string) bool { return envName.MatchString(name) }
+
+// SameName reports whether a and b name one variable here: Windows ignores
+// the case of a name.
+func SameName(a, b string) bool {
+	return a == b || (runtime.GOOS == "windows" && strings.EqualFold(a, b))
+}
 
 // Parse reads a reference. The error completes `from "<reference>" `.
 func Parse(s string) (Ref, error) {

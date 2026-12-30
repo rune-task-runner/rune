@@ -8,8 +8,9 @@ import (
 )
 
 // callEndLimit is how long a stopped server waits for its calls. It is longer
-// than the engine takes to end a task and give one credential back.
-const callEndLimit = 15 * time.Second
+// than the engine takes to end a task (6 s) and give its credentials back
+// (10 s).
+const callEndLimit = 20 * time.Second
 
 var errServerStopped = errors.New("the server is shutting down")
 

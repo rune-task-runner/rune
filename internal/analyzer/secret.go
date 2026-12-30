@@ -16,19 +16,19 @@ import (
 // reference, and what the attribute cannot be combined with.
 func (a *analyzer) checkSecrets() {
 	for _, t := range a.file.Tasks {
-		set := map[string]bool{}
+		var set []string // compared with SameName: on Windows case does not count
 		bundle := false
 		for _, attr := range t.Attributes {
 			switch attr.Kind {
 			case ast.AttrEnv:
-				set[attr.Str] = true
+				set = append(set, attr.Str)
 			case ast.AttrSecret:
 				bundle = bundle || attr.Str == secrets.AWSProfile
 			}
 		}
 		for _, attr := range t.Attributes {
 			// The body would not get it: the profile's credentials replace it.
-			if attr.Kind == ast.AttrEnv && bundle && attr.Str != secrets.AWSProfile && slices.Contains(secrets.AWSVariables, attr.Str) {
+			if attr.Kind == ast.AttrEnv && bundle && !secrets.SameName(attr.Str, secrets.AWSProfile) && secrets.IsAWSVariable(attr.Str) {
 				a.secretErrorf(attr.Sp, "%q is one of the variables %s sets", attr.Str, secrets.AWSProfile)
 			}
 			// The parser reported a missing name.
@@ -45,12 +45,14 @@ func (a *analyzer) checkSecrets() {
 			switch {
 			case !secrets.ValidName(name):
 				a.secretErrorf(attr.StrSp, "%q is not a variable name", name)
-			case set[name]:
+			case secrets.SameName(name, secrets.AgentRunVariable):
+				a.secretErrorf(attr.StrSp, "%q is a variable Rune sets", name)
+			case slices.ContainsFunc(set, func(s string) bool { return secrets.SameName(s, name) }):
 				a.secretErrorf(attr.StrSp, "variable %q is set twice", name)
-			case bundle && name != secrets.AWSProfile && slices.Contains(secrets.AWSVariables, name):
+			case bundle && !secrets.SameName(name, secrets.AWSProfile) && secrets.IsAWSVariable(name):
 				a.secretErrorf(attr.StrSp, "%q is one of the variables %s sets", name, secrets.AWSProfile)
 			}
-			set[name] = true
+			set = append(set, name)
 			a.checkSecretFrom(attr)
 		}
 	}
@@ -79,7 +81,7 @@ func (a *analyzer) checkSecretFrom(attr *ast.Attribute) {
 				a.secretErrorf(arg.ValueSp, "from %q %v", arg.Value, err)
 			case ref.Provider == secrets.ProviderAWS && attr.Str != secrets.AWSProfile:
 				a.secretErrorf(attr.StrSp, "%s: gives AWS credentials: bind it to %s", secrets.ProviderAWS, secrets.AWSProfile)
-			case ref.Provider != secrets.ProviderAWS && attr.Str == secrets.AWSProfile:
+			case ref.Provider != secrets.ProviderAWS && secrets.SameName(attr.Str, secrets.AWSProfile):
 				a.secretErrorf(attr.StrSp, "%s holds a profile, not a credential: bind it from %s:", secrets.AWSProfile, secrets.ProviderAWS)
 			}
 		}

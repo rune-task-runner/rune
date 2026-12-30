@@ -42,11 +42,7 @@ func (t *procTree) adopt(p *os.Process) error {
 	if err != nil {
 		return err
 	}
-	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
-	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+	if err := limitJob(job, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE); err != nil {
 		_ = windows.CloseHandle(job)
 		return err
 	}
@@ -64,6 +60,26 @@ func (t *procTree) adopt(p *os.Process) error {
 	return nil
 }
 
+// limitJob sets the limits of job to flags alone.
+func limitJob(job windows.Handle, flags uint32) error {
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: flags},
+	}
+	_, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return err
+}
+
+// interrupt reports that Windows has no interrupt to send to a job.
+func (t *procTree) interrupt() bool { return false }
+
+// keep lets what is left in the job outlive release.
+func (t *procTree) keep() {
+	if t.job != 0 {
+		_ = limitJob(t.job, 0)
+	}
+}
+
 // kill ends every process of the job.
 func (t *procTree) kill() {
 	if t.job != 0 {
@@ -71,7 +87,8 @@ func (t *procTree) kill() {
 	}
 }
 
-// release closes the job, which ends what is left in it.
+// release closes the job, which ends what is left in it unless keep was
+// called.
 func (t *procTree) release() {
 	if t.job != 0 {
 		_ = windows.CloseHandle(t.job)
