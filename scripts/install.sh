@@ -8,8 +8,7 @@
 #   VERSION       release tag to install (e.g. v0.4.0). Default: latest stable release.
 #   INSTALL_DIR   target bin directory. Default: /usr/local/bin, else $HOME/.local/bin.
 #
-# Windows users: install via Scoop (`scoop install rune`) or download the
-# *_windows_*.zip from the Releases page.
+# There is no Windows binary after v0.10.0: build Rune from source there.
 
 set -eu
 
@@ -36,7 +35,7 @@ os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in
   linux) os=linux ;;
   darwin) os=darwin ;;
-  *) err "unsupported OS '$os' (Windows: use Scoop or the zip archive)" ;;
+  *) err "unsupported OS '$os' (Windows: build from source, see docs/installation.md)" ;;
 esac
 
 arch=$(uname -m)

@@ -52,7 +52,7 @@ programs on `PATH`, the real sandbox suite, golden corpus, docs tests. No real p
 | VII. Secure by default | **Amendment**: "Secrets come only from the environment or the agent CLI's own session" gains a third source. The default is closed: no allowance, no secret |
 | VIII. Go discipline | Pass. Every external call has a context and a timeout. The renewal goroutine belongs to the run that fetched and ends before it returns |
 
-Re-checked after design: no change. The amendment (1.5.0 to 1.6.0, MINOR) ships in the same pull
+Re-checked after design: no change. The amendment (MINOR; the same pull request also ends the Windows releases, so the version is 2.0.0) ships in the same pull
 request, whose merge is the approval, as spec 053 did.
 
 ## Project Structure

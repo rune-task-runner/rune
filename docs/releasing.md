@@ -3,7 +3,7 @@
 Rune releases are automated end-to-end by the **Release** GitHub Actions workflow
 (`.github/workflows/release.yml`) driving [GoReleaser](https://goreleaser.com). A maintainer
 picks a version bump; the workflow computes the tag, updates the changelog, and publishes
-binaries, multi-arch images, signatures, SBOMs, provenance, and the Homebrew/Scoop packages.
+binaries, multi-arch images, signatures, SBOMs, provenance, and the Homebrew package.
 
 ## Cutting a release
 
@@ -20,9 +20,9 @@ The workflow then:
 - prepends a dated section to `CHANGELOG.md` (from Conventional-Commit PR titles) and commits
   it to `main`;
 - creates and pushes the annotated tag;
-- runs GoReleaser: 6 binary archives + `checksums.txt`, a multi-arch GHCR image
+- runs GoReleaser: 4 binary archives + `checksums.txt`, a multi-arch GHCR image
   (`linux/amd64` + `linux/arm64`), cosign signatures, SPDX SBOMs, and — for stable releases —
-  the `latest` image tag plus updated Homebrew cask and Scoop manifest;
+  the `latest` image tag plus updated Homebrew cask;
 - attaches GitHub build-provenance attestations to the binaries and the image;
 - **for stable releases only**: runs the `publish-extension` job, which packages the VS Code
   extension from `editors/vscode/` at the released tag, attaches the `.vsix` to the GitHub
@@ -137,9 +137,10 @@ installs: they refuse to upgrade and people must reinstall by hand.
   file keeps its name and path (`.github/workflows/release.yml`), releases are cut from `main`,
   and signing stays keyless through GitHub Actions and the public Sigstore instance.
 - **The file names.** `checksums.txt`, `checksums.txt.sigstore.json`, and one archive per
-  platform named `rune_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows), where `<version>` is
+  platform named `rune_<version>_<os>_<arch>.tar.gz` (`.zip` for Windows,
+  up to v0.10.0), where `<version>` is
   the tag without its `v`.
-- **The archive contents.** A regular file named `rune` (`rune.exe` in the zip) at the top
+- **The archive contents.** A regular file named `rune` at the top
   level. Other entries are ignored.
 - **The checksum list.** One line per archive: the SHA-256 in lowercase hex, two spaces, the
   file name.
@@ -215,13 +216,13 @@ The workflow is safe to re-run:
 - GitHub Releases are upserted and GHCR pushes are content-addressed, so re-pushing is safe.
 - If the tag was already created but publishing failed **after** that, delete the tag and the
   (draft) release, then re-run — or re-run GoReleaser locally against the existing tag.
-- **Homebrew tap / Scoop bucket** commits are the one spot that may need manual cleanup if a
-  run failed midway through updating them; check those repos before re-running.
+- The **Homebrew tap** commit is the one spot that may need manual cleanup if a
+  run failed midway through updating them; check that repo before re-running.
 
 ## One-time setup (already provisioned? skip)
 
-1. Create public repos `rune-task-runner/homebrew-tap` and `rune-task-runner/scoop-bucket`.
-2. Mint a token that can push to those two repos (GitHub App install token preferred, or a
+1. Create the public repo `rune-task-runner/homebrew-tap`.
+2. Mint a token that can push to that repo (GitHub App install token preferred, or a
    fine-grained PAT with `contents: write`); store it as the secret `TAP_GITHUB_TOKEN`.
 3. If `main` is protected, allow the release identity to bypass the push restriction (the
    workflow commits `CHANGELOG.md` to `main`); store that identity's token as `RELEASE_TOKEN`,
@@ -253,7 +254,7 @@ The workflow is safe to re-run:
   Dependabot keep them current.
 - Optionally publish moving **`v0` / `v0.4`** image tags in addition to `:<version>`/`:latest`.
 - **Linux packages** (`.deb` / `.rpm`) and additional package managers (apt, winget, nix).
-- **Apple notarization** / **Windows Authenticode** code-signing to remove OS "unidentified
+- **Apple notarization** code-signing to remove OS "unidentified
   developer" prompts (requires paid certificates). The Homebrew cask strips the macOS
   quarantine attribute as an interim measure.
 

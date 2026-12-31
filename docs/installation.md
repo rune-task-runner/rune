@@ -30,13 +30,6 @@ brew install rune-task-runner/tap/rune
 
 `brew upgrade rune` keeps it current.
 
-## Scoop (Windows)
-
-```powershell
-scoop bucket add rune https://github.com/rune-task-runner/scoop-bucket
-scoop install rune
-```
-
 ## Prebuilt binary (manual)
 
 Download the archive for your OS/architecture from the
@@ -54,8 +47,8 @@ sudo mv rune /usr/local/bin/
 rune --version
 ```
 
-**Windows (PowerShell):** download the `..._windows_amd64.zip` (or `..._windows_arm64.zip`)
-archive, extract `rune.exe`, and add its folder to your `PATH`.
+**Windows:** v0.10.0 is the last release with a Windows binary, and the last one Scoop offers.
+Newer versions can be built [from source](#from-source-go), but are not tested on Windows.
 
 Every release publishes a `checksums.txt` plus a cosign signature and build provenance. To
 verify your download, see [Verifying releases](releasing.md#verifying-a-release).
@@ -115,7 +108,7 @@ What the command does depends on how Rune was installed:
 |----------------|---------------------------------|--------------|
 | Install script or prebuilt binary | Upgrades in place | `rune --self-upgrade` |
 | Homebrew | Changes nothing | `brew upgrade rune` |
-| Scoop | Changes nothing | `scoop update rune` |
+| Scoop | Changes nothing | Build [from source](#from-source-go): Scoop gets no version after v0.10.0 |
 | `go install` | Changes nothing | `go install github.com/rune-task-runner/rune/cmd/rune@latest` |
 | Container image | Changes nothing | `docker pull ghcr.io/rune-task-runner/rune:latest` |
 | A build from a checkout (version `dev`) | Changes nothing | Install a release |
@@ -137,7 +130,7 @@ There is no option to skip verification. Rune needs no other tool for it.
 
 ### Requirements
 
-- **Platforms:** Linux, macOS 13 or newer, and Windows, each on `amd64` and `arm64`.
+- **Platforms:** Linux and macOS 13 or newer, each on `amd64` and `arm64`.
 - **Network:** HTTPS access to `api.github.com`, `github.com` and the host its downloads
   redirect to, and `tuf-repo-cdn.sigstore.dev`. The standard proxy environment variables are
   honored.
@@ -161,15 +154,6 @@ temporary files it created next to it. The command exits with code 1, or 130 whe
 | `has no archive for` | No release is published for your platform. | Build from source (below). |
 | `cannot write to` | The binary's directory is not writable by you. | See Permissions above. |
 | `another self-upgrade` | An upgrade of the same binary is already running. | Wait for it to finish. A leftover from a killed run is cleared by the next upgrade on the same machine, or after 15 minutes when the directory is shared between machines. |
-
-**Windows.** Windows does not let a running program overwrite its own file, so the upgrade
-renames the old binary to `rune.exe.old` and puts the new one in its place. The next
-`rune --self-upgrade` removes `rune.exe.old`; you can also delete it yourself. A program still
-running from the old binary (an editor's `rune lsp`, say) keeps `rune.exe.old` in use; the next
-upgrade then sets the binary it replaces aside as `rune.exe.old.1`, and both are removed once
-nothing runs from them. If the upgrade is killed at the exact moment between the two renames,
-or reports that `rune.exe` is now missing, the old binary is still there under the name the
-message gives (normally `rune.exe.old`): rename it back to `rune.exe`.
 
 To upgrade by hand at any time, repeat the [install script](#install-script-linux--macos) or
 download a [prebuilt binary](#prebuilt-binary-manual).

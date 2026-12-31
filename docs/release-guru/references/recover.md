@@ -19,7 +19,7 @@ The workflow's ordered checkpoints, each safe to cross twice:
 2. **Compute version** — refuses if the tag already exists. Idempotent.
 3. **Changelog commit to `main`** + **tag push** — the first durable side effects.
 4. **GoReleaser** — binaries, GHCR image, sigs, SBOMs, provenance.
-5. **Homebrew cask / Scoop manifest** commits — the one spot that may need manual cleanup.
+5. **Homebrew cask** commit: the one spot that may need manual cleanup.
 
 ## Step 2: pick the recovery by failure point
 
@@ -44,8 +44,8 @@ refuses an existing tag, the clean recovery is one of:
   Then re-run the workflow. Only do the delete path if publishing clearly did not complete —
   never delete a tag whose artifacts are already public and may be depended on.
 
-**Homebrew tap / Scoop bucket left half-updated:**
-Check `rune-task-runner/homebrew-tap` and `rune-task-runner/scoop-bucket` before re-running — a mid-way failure
+**Homebrew tap left half-updated:**
+Check `rune-task-runner/homebrew-tap` before re-running: a mid-way failure
 can leave a bad or duplicate commit there. Revert/clean it manually, then re-run; `skip_upload:
 auto` keeps prereleases off the stable channel, so an rc won't touch these.
 
