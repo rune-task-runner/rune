@@ -40,7 +40,7 @@ A few things to notice:
 Bodies use **significant indentation** (like Python): indent the command lines under the task.
 
 > **Cross-platform:** the default shell executor is a pure-Go shell (`mvdan.cc/sh`), so this
-> task behaves the same on Linux, macOS, and Windows — no WSL or Git-Bash needed.
+> task behaves the same on Linux and macOS, whatever the system shell is.
 
 ## 3. Run it
 

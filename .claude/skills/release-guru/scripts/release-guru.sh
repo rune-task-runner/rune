@@ -264,7 +264,7 @@ cmd_verify() {
 
   # 3. build provenance: attested for each file checksums.txt lists, not for
   #    checksums.txt itself, which has none of its own
-  for f in rune_${nov}_*.tar.gz rune_${nov}_*.zip; do gh attestation verify "\$f" --repo ${repo}; done
+  for f in rune_${nov}_*.tar.gz; do gh attestation verify "\$f" --repo ${repo}; done
 
   # 4. image signature + provenance
   cosign verify ghcr.io/${repo}:${nov} \\

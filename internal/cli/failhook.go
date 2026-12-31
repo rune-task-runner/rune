@@ -43,13 +43,17 @@ func maskWriter(w io.Writer, set *mask.Set) (io.Writer, func()) {
 // runaway hook cannot grow the long-lived MCP server's memory while the run
 // captures output. Masking happens upstream at the mask writer, so discarded
 // bytes were already masked. Keep max a little above the rendered cap so
-// capAgentText can still detect the overflow and place the marker.
+// capAgentText can still detect the overflow and place the marker. It can be
+// read while a body that was not waited for still writes.
 type cappedBuffer struct {
+	mu  sync.Mutex
 	buf bytes.Buffer
 	max int
 }
 
 func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if room := c.max - c.buf.Len(); room > 0 {
 		if len(p) > room {
 			c.buf.Write(p[:room])
@@ -60,7 +64,11 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (c *cappedBuffer) String() string { return c.buf.String() }
+func (c *cappedBuffer) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String()
+}
 
 // capAgentText trims trailing CR/LF and caps agent-facing text at
 // contextMaxBytes of content, the cut backed up to a UTF-8 rune boundary,

@@ -1553,12 +1553,12 @@ func TestAtomicWrite(t *testing.T) {
 func TestStoreSource(t *testing.T) {
 	t.Parallel()
 	dst := filepath.Join(t.TempDir(), "artifact")
-	got, err := storeSource(source(t, "abc"), dst, 3)
+	got, err := storeSource(source(t, "abc"), dst, 3, nil)
 	if err != nil || got != digestOf("abc") || mustRead(t, dst) != "abc" {
 		t.Fatalf("storeSource = %+v, %v", got, err)
 	}
 
-	_, err = storeSource(source(t, "abc"), dst, 3)
+	_, err = storeSource(source(t, "abc"), dst, 3, nil)
 	var se *SourceError
 	if err == nil || errors.As(err, &se) {
 		t.Errorf("storeSource over an existing file = %v, want the system's error", err)
@@ -1567,7 +1567,7 @@ func TestStoreSource(t *testing.T) {
 		t.Errorf("storeSource overwrote a stored file: %q", got)
 	}
 
-	_, err = storeSource(source(t, "abcd"), filepath.Join(t.TempDir(), "artifact"), 3)
+	_, err = storeSource(source(t, "abcd"), filepath.Join(t.TempDir(), "artifact"), 3, nil)
 	if !errors.As(err, &se) || se.Detail != "is larger than 3 bytes" {
 		t.Errorf("storeSource over the limit = %v", err)
 	}
@@ -1900,5 +1900,26 @@ func TestSaveAfterTheClockSteppedBack(t *testing.T) {
 	}
 	if err := s.Verify(second); err != nil {
 		t.Errorf("the later plan lost its bytes: %v", err)
+	}
+}
+
+// The stored summary, its digest and its limit with a Redact function.
+func TestSaveRedactsTheSummary(t *testing.T) {
+	s := Open(t.TempDir())
+	in := saveInput(t, "k", "s3cret", "password s3cret\n")
+	in.Redact = func(text string) string { return strings.ReplaceAll(text, "s3cret", "***") }
+	rec, _, err := s.Save(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Summary(rec); err != nil || got != "password ***\n" {
+		t.Errorf("summary %q, %v", got, err)
+	}
+	if rec.Artifact != digestOf("s3cret") {
+		t.Errorf("the plan file was changed: %+v", rec.Artifact)
+	}
+	in.MaxSummary = 4
+	if _, _, err := s.Save(in); err == nil || !strings.Contains(err.Error(), "is larger than 4 bytes") {
+		t.Errorf("err = %v", err)
 	}
 }

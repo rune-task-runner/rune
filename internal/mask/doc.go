@@ -4,7 +4,8 @@
 //
 // A Set is derived once per run from the task environment's variable NAMES
 // (built-in sensitive patterns plus `set secrets` declarations, minus
-// `set unmasked` exemptions) and is immutable afterwards. A Writer wraps an
+// `set unmasked` exemptions) and is immutable afterwards, except for the copy a
+// run that fetches secrets makes with Growing (spec 067). A Writer wraps an
 // output stream and replaces every verbatim occurrence of a Set entry with
 // the fixed Placeholder before bytes reach the underlying writer.
 //

@@ -133,11 +133,12 @@ func (a *mcpAdapter) StartService(ctx context.Context, req mcpserver.ServiceRequ
 	// The service's output is masked on its way to the log buffers, as a
 	// call's is on its way to the result. Dependencies and their || hooks
 	// write there too.
+	set := secretSet(a.maskSet, a.reachTasks(t))
 	mopts, flushMask := maskOptions(
 		Options{Stdout: req.Stdout, Stderr: req.Stderr, Cwd: a.workDir, Quiet: true, Version: a.version},
-		a.maskSet,
+		set,
 	)
-	eng := a.callEngine(ctx, t, mopts, nil)
+	eng := a.callEngine(ctx, t, mopts, set, nil)
 	launch := &serviceLaunch{
 		task: t, spec: spec, grace: a.serviceGrace, exe: a.workerExe(), ended: flushMask,
 		instance: cmp.Or(req.Instance, audit.NewID()), records: orphanDir(a.root),
@@ -172,7 +173,7 @@ func (a *mcpAdapter) StartService(ctx context.Context, req mcpserver.ServiceRequ
 	}
 	classified := eng.classifyRunErr(runErr)
 	flushMask()
-	return nil, errors.New(a.maskText(classified.Error()))
+	return nil, errors.New(maskerFor(set)(classified.Error()))
 }
 
 // workerExe is the binary that runs as the worker of a service outside the

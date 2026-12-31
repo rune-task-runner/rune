@@ -19,7 +19,6 @@ builds:
     goos:
       - linux
       - darwin
-      - windows
     goarch:
       - amd64
       - arm64
@@ -27,9 +26,6 @@ builds:
 archives:
   - id: rune
     formats: [tar.gz]
-    format_overrides:
-      - goos: windows
-        formats: [zip]
     files:
       - LICENSE*
       - README*
@@ -128,7 +124,7 @@ docker_signs:
       - "--yes"
     output: true
 
-# --- Package managers (dedicated tap/bucket repos) --------------------------
+# --- Package managers (dedicated tap repo) ----------------------------------
 # `homebrew_casks` (NOT the deprecated `brews`) is the supported mechanism for a
 # prebuilt CLI binary. skip_upload: auto keeps prereleases off the stable channel.
 homebrew_casks:
@@ -152,18 +148,3 @@ homebrew_casks:
           on_macos do
             run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/rune"]
           end
-
-scoops:
-  - name: rune
-    repository:
-      owner: rune-task-runner
-      name: scoop-bucket
-      branch: main
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-    homepage: "https://github.com/rune-task-runner/rune"
-    description: "A shared task runner for humans and AI agents"
-    license: MIT
-    skip_upload: auto
-    commit_author:
-      name: rune-release-bot
-      email: rune-release-bot@users.noreply.github.com

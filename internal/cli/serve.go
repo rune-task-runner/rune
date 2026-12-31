@@ -116,6 +116,11 @@ func loadModuleFrom(opts Options, runefile string, allowIgnoreVersion bool, rec 
 		workDir:  resolveWorkDir(runefile, settings.WorkingDir),
 		scope:    scope,
 	}
+	// What the operator allowed ends when the dotenv file changes (spec 067
+	// FR-011). Recorded before it is read, like every file.
+	if settings.Dotenv != "" && usesSecrets(file.Tasks) {
+		rec.addBeside(dotenvPath(settings, root))
+	}
 	var dotenvPairs []string
 	mod.baseEnv, dotenvPairs = buildEnv(settings, scope, root)
 	mod.ident = newPlanIdentity(file, root, settings, dotenvPairs, nil)
@@ -225,6 +230,10 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 	if err := checkTaskNames("--allow-destructive", granted, adapter.tasks); err != nil {
 		return err
 	}
+	secretRefs, err := parseSecretAllowances(opts.MCPAllowSecret, adapter.tasks)
+	if err != nil {
+		return err
+	}
 	if err := checkTaskNames("--allow", allow, adapter.tasks); err != nil {
 		return err
 	}
@@ -268,6 +277,8 @@ func ServeMCP(opts Options, useHTTP bool, addr, tokenFile string) error {
 		opts:      opts,
 		runefile:  runefile,
 		granted:   granted,
+		secrets:   secretRefs,
+		approved:  adapter.ident,
 		allow:     allow,
 		deny:      deny,
 		flagLimit: flagLimit,

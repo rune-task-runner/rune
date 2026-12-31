@@ -46,7 +46,7 @@ jobs:
           fetch-tags: true
           # TAP_GITHUB_TOKEN is the release PAT (an org admin's, so it bypasses the
           # main ruleset for the changelog commit + tag push); the same secret is
-          # handed to GoReleaser for the Homebrew/Scoop commits below. Falls back
+          # handed to GoReleaser for the Homebrew commit below. Falls back
           # to the default token if unset.
           token: ${{ secrets.TAP_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
 

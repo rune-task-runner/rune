@@ -61,8 +61,8 @@ If you've used `make` or `just`, Rune will feel familiar — with a few delibera
   and arity mismatches are caught *before anything runs*, with precise `file:line:col` +
   caret-underlined diagnostics.
 - **Boringly portable.** One static binary. The default shell executor is a pure-Go,
-  cross-platform shell (`mvdan.cc/sh`) — your `(sh)` tasks behave the same on Linux, macOS,
-  and Windows, with no WSL or Git-Bash required.
+  cross-platform shell (`mvdan.cc/sh`), so your `(sh)` tasks behave the same on Linux and macOS,
+  whatever the system shell is.
 - **AI-native and secure by default.** Tasks are first-class MCP tools. Destructive tasks
   are refused until the operator allows them or the person approves the call in the client,
   `[agent-allow]` limits the values an agent may pass,
@@ -101,12 +101,6 @@ curl -sSfL https://raw.githubusercontent.com/rune-task-runner/rune/main/scripts/
 brew install rune-task-runner/tap/rune
 ```
 
-### Scoop (Windows)
-
-```sh
-scoop bucket add rune https://github.com/rune-task-runner/scoop-bucket && scoop install rune
-```
-
 ### From source
 
 ```sh
@@ -115,7 +109,9 @@ go install github.com/rune-task-runner/rune/cmd/rune@latest
 
 ### Prebuilt binary
 
-Download a binary from [Releases](https://github.com/rune-task-runner/rune/releases).
+Download a Linux or macOS binary from
+[Releases](https://github.com/rune-task-runner/rune/releases). There are none for Windows after
+v0.10.0: build from source there.
 
 ### Container
 

@@ -334,6 +334,8 @@ type Server struct {
 
 	// services holds the instances of service tasks (spec 064).
 	services *services
+	// calls holds the tool calls in progress.
+	calls calls
 }
 
 // New builds an MCP server exposing engine's tasks as tools, except those

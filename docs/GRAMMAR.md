@@ -258,6 +258,22 @@ deploy env:enum("staging", "production"):
 A task has at most one `[verify]`, and the attribute cannot be combined with `[service]` or
 `[plan]` (`RUNE2026`). See [Check a task's result](how-to/verify.md).
 
+## Secret attribute
+
+`[secret("NAME", from="PROVIDER:REFERENCE")]` gives a task's body and its `[verify]` check the
+variable `NAME`, fetched when the task runs. Both values are fixed text: `{{...}}` is an error.
+
+```text
+aws-sso:PROFILE                                   NAME must be AWS_PROFILE
+vault:PATH#FIELD
+op://VAULT/ITEM/[SECTION/]FIELD
+gcp-sm:projects/PROJECT/secrets/SECRET/versions/VERSION
+```
+
+A task can have more than one `[secret]`. A variable has one source: it cannot also be set by
+`[env]` or another `[secret]`. The attribute cannot be combined with `[service]` or an `(agent)`
+body (`RUNE2027`). See [Give a task a credential](how-to/secrets.md).
+
 ## MCP output limit setting
 
 One string-valued setting caps the task output a tool result returns to an

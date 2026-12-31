@@ -2,8 +2,10 @@ package mask
 
 import (
 	"bytes"
-	"sort"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 const (
@@ -37,11 +39,18 @@ var builtinUnmasked = map[string]struct{}{
 	"XAUTHORITY":       {},
 }
 
-// Set is an immutable collection of secret values to mask. It is safe for
-// concurrent readers.
+// Set is a collection of secret values to mask. Only a set made by Growing
+// changes after it was built. A Set is safe for concurrent use.
 type Set struct {
+	values  atomic.Pointer[values] // nil means none
+	growing bool
+	added   *Set       // only what Add got; nil unless growing
+	addMu   sync.Mutex // serializes Add
+}
+
+// values is one immutable state of a Set.
+type values struct {
 	entries [][]byte  // unique, sorted longest-first (leftmost-longest matching)
-	maxLen  int       // length of the longest entry (carry bound is maxLen-1)
 	first   [256]bool // fast reject: bytes that can start an entry
 }
 
@@ -53,45 +62,85 @@ func NewSet(env, declared, exempt []string) *Set {
 	decl := toNameSet(declared)
 	ex := toNameSet(exempt)
 	s := &Set{}
-	seen := map[string]struct{}{}
+	var lines [][]byte
 	for _, pair := range env {
 		eq := strings.IndexByte(pair, '=')
-		if eq <= 0 {
-			continue
-		}
-		if !isSecretName(pair[:eq], decl, ex) {
-			continue
-		}
-		for _, line := range strings.Split(pair[eq+1:], "\n") {
-			line = strings.TrimSuffix(line, "\r")
-			if len(line) < MinLen {
-				continue
-			}
-			if _, dup := seen[line]; dup {
-				continue
-			}
-			seen[line] = struct{}{}
-			s.entries = append(s.entries, []byte(line))
+		if eq > 0 && isSecretName(pair[:eq], decl, ex) {
+			lines = append(lines, Lines(pair[eq+1:])...)
 		}
 	}
-	sort.Slice(s.entries, func(i, j int) bool {
-		if len(s.entries[i]) != len(s.entries[j]) {
-			return len(s.entries[i]) > len(s.entries[j])
-		}
-		return bytes.Compare(s.entries[i], s.entries[j]) < 0
-	})
-	if len(s.entries) > 0 {
-		s.maxLen = len(s.entries[0])
-	}
-	for _, e := range s.entries {
-		s.first[e[0]] = true
+	if len(lines) > 0 {
+		s.values.Store(newValues(lines))
 	}
 	return s
 }
 
+// Lines returns the parts of a secret value that a Set tracks: its lines of
+// MinLen bytes or more. A value with none cannot be masked.
+func Lines(value string) [][]byte {
+	var lines [][]byte
+	for line := range strings.SplitSeq(value, "\n") {
+		if line = strings.TrimSuffix(line, "\r"); len(line) >= MinLen {
+			lines = append(lines, []byte(line))
+		}
+	}
+	return lines
+}
+
+// newValues indexes entries, which it takes over. There is at least one.
+func newValues(entries [][]byte) *values {
+	slices.SortFunc(entries, func(a, b []byte) int {
+		if len(a) != len(b) {
+			return len(b) - len(a)
+		}
+		return bytes.Compare(a, b)
+	})
+	v := &values{entries: slices.CompactFunc(entries, bytes.Equal)}
+	for _, e := range v.entries {
+		v.first[e[0]] = true
+	}
+	return v
+}
+
+// Growing returns a copy of s that Add extends, for a run that fetches
+// secrets after its writers were made (spec 067). s may be nil. The copy is
+// never Empty, so nothing that masks with it is skipped.
+func (s *Set) Growing() *Set {
+	g := &Set{growing: true, added: &Set{}}
+	if s != nil {
+		g.values.Store(s.values.Load())
+		if s.added != nil {
+			g.added.values.Store(s.added.values.Load())
+		}
+	}
+	return g
+}
+
+// Add tracks secret values from now on, whatever their variables are called:
+// no exemption applies to them. s must be a set made by Growing.
+func (s *Set) Add(secrets ...string) {
+	s.addMu.Lock()
+	defer s.addMu.Unlock()
+	s.extend(secrets)
+	s.added.extend(secrets)
+}
+
+func (s *Set) extend(secrets []string) {
+	var entries [][]byte
+	if v := s.values.Load(); v != nil {
+		entries = slices.Clone(v.entries)
+	}
+	for _, secret := range secrets {
+		entries = append(entries, Lines(secret)...)
+	}
+	if len(entries) > 0 {
+		s.values.Store(newValues(entries))
+	}
+}
+
 // Empty reports whether the set tracks no values; callers skip wrapping
 // writers entirely for an empty set (FR-008). A nil Set is empty.
-func (s *Set) Empty() bool { return s == nil || len(s.entries) == 0 }
+func (s *Set) Empty() bool { return s == nil || (!s.growing && s.values.Load() == nil) }
 
 // MaskString replaces every occurrence of every entry in one shot (no carry).
 func (s *Set) MaskString(in string) string {
@@ -99,18 +148,28 @@ func (s *Set) MaskString(in string) string {
 	return string(out)
 }
 
+// MaskAdded is MaskString for the values Add got, and no others: an agent's
+// prompt may hold a secret its author wrote into it, but none a task fetched.
+func (s *Set) MaskAdded(in string) string {
+	if s == nil || s.added == nil {
+		return in
+	}
+	return s.added.MaskString(in)
+}
+
 // scan masks buf, returning the emittable output and the retained tail: the
 // leftmost suffix that is a proper prefix of some entry (nil when final is
 // true — at end-of-stream an incomplete prefix is, by definition, not the
 // secret, but completed entries within the tail are still masked).
 func (s *Set) scan(buf []byte, final bool) (out, carry []byte) {
-	if len(s.entries) == 0 {
+	v := s.values.Load()
+	if v == nil {
 		return buf, nil
 	}
 	// Fast path: a chunk containing no byte that can start an entry passes
 	// through without allocating or copying.
 	start := 0
-	for start < len(buf) && !s.first[buf[start]] {
+	for start < len(buf) && !v.first[buf[start]] {
 		start++
 	}
 	if start == len(buf) {
@@ -120,9 +179,9 @@ func (s *Set) scan(buf []byte, final bool) (out, carry []byte) {
 	out = append(out, buf[:start]...)
 	i := start
 	for i < len(buf) {
-		if !s.first[buf[i]] {
+		if !v.first[buf[i]] {
 			j := i + 1
-			for j < len(buf) && !s.first[buf[j]] {
+			for j < len(buf) && !v.first[buf[j]] {
 				j++
 			}
 			out = append(out, buf[i:j]...)
@@ -134,7 +193,7 @@ func (s *Set) scan(buf []byte, final bool) (out, carry []byte) {
 		// Entries are longest-first: a longer entry that might still complete
 		// in the next chunk wins over a shorter full match; Flush re-scans the
 		// carry in final mode, so a completed shorter secret can never leak.
-		for _, e := range s.entries {
+		for _, e := range v.entries {
 			if len(e) <= len(rest) {
 				if bytes.Equal(rest[:len(e)], e) {
 					out = append(out, Placeholder...)

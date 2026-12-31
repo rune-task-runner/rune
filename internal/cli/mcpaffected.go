@@ -59,7 +59,7 @@ func (a *mcpAdapter) previewAffected(ctx context.Context, req mcpserver.Affected
 		rec.SetErrorKind(mcpserver.AuditKindPolicy)
 		return affected.Report{}, availabilityErr(req.Name, t, a.goos)
 	}
-	eng := a.callEngine(ctx, t, Options{Stdout: io.Discard, Stderr: io.Discard, Cwd: a.workDir, Quiet: true, Version: a.version}, nil)
+	eng := a.callEngine(ctx, t, Options{Stdout: io.Discard, Stderr: io.Discard, Cwd: a.workDir, Quiet: true, Version: a.version}, a.maskSet, nil)
 	eng.loaded, eng.missing = a.loaded, a.missing
 	params, err := bindNamedParams(t, req.Args, req.Lists, eng.scope)
 	if err != nil {

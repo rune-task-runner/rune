@@ -186,3 +186,27 @@ func TestWriter_EmptyWrite(t *testing.T) {
 		t.Errorf("empty write emitted bytes")
 	}
 }
+
+// A value added while the writer is in use is masked from then on, split
+// across writes too (spec 067).
+func TestWriter_GrowingSet(t *testing.T) {
+	var buf syncBuffer
+	set := NewSet(nil, nil, nil).Growing()
+	w := NewWriter(&buf, set)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 200 {
+			_, _ = w.Write([]byte("plain line\n"))
+		}
+	})
+	for range 50 {
+		set.Add("fetched-secret")
+	}
+	wg.Wait()
+	_, _ = w.Write([]byte("fetched-"))
+	_, _ = w.Write([]byte("secret end"))
+	_ = w.Flush()
+	if out := buf.String(); strings.Contains(out, "fetched") || !strings.HasSuffix(out, "*** end") {
+		t.Errorf("output ends %q", out[max(0, len(out)-40):])
+	}
+}

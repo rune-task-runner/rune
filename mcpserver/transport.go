@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -27,18 +28,28 @@ func (s *Server) serveSession(ctx context.Context, t mcp.Transport) error {
 	runCtx, cancelRun := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelRun()
 	stopAfter := context.AfterFunc(ctx, func() {
-		s.services.shutdown(StopServerShutdown)
+		s.stop()
 		cancelRun()
 	})
 	err := s.mcp.Run(runCtx, t)
 	stopAfter()
 	if ctx.Err() != nil {
 		// Waits for a shutdown the end of ctx started and has not finished.
-		s.services.shutdown(StopServerShutdown)
+		s.stop()
 		return ctx.Err()
 	}
 	s.services.shutdown(StopSessionEnded)
 	return err
+}
+
+// stop ends the services and the calls of a server that shuts down. It does
+// both at once: the shutdown of the services closes sessions, which waits for
+// their calls.
+func (s *Server) stop() {
+	var work sync.WaitGroup
+	work.Go(func() { s.calls.end(callEndLimit) })
+	s.services.shutdown(StopServerShutdown)
+	work.Wait()
 }
 
 // HTTPConfig configures the opt-in Streamable HTTP transport.
@@ -97,8 +108,9 @@ func (s *Server) ServeHTTP(ctx context.Context, cfg HTTPConfig) error {
 		}
 	}()
 	err = srv.Serve(ln)
-	// Every service stops before the server returns (spec 064 R15).
-	s.services.shutdown(StopServerShutdown)
+	// Every service stops before the server returns (spec 064 R15), and so
+	// does every call.
+	s.stop()
 	return err
 }
 

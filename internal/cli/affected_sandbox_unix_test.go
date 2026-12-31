@@ -119,7 +119,7 @@ func TestAffectedGoSandboxUnavailable(t *testing.T) {
 // A query's working directory outside the project is refused, never run.
 func TestConfinedGoOutside(t *testing.T) {
 	a, _, _ := confinedGoAdapter(t)
-	eng := a.callEngine(context.Background(), a.tasks["test"], Options{}, nil)
+	eng := a.callEngine(context.Background(), a.tasks["test"], Options{}, a.maskSet, nil)
 	confined, err := a.sandboxPreflight(context.Background(), eng, a.tasks["test"])
 	if err != nil {
 		t.Fatal(err)

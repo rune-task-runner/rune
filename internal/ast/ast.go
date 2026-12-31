@@ -587,6 +587,7 @@ const (
 	AttrService          = "service"         // the task runs until stopped; over MCP it is four tools (spec 064)
 	AttrAffected         = "affected"        // rune affected may narrow the task's Go packages; over MCP it gets a T__affected tool (spec 065)
 	AttrVerify           = "verify"          // a command that must pass after the body did (spec 066)
+	AttrSecret           = "secret"          // a variable the body gets from a secret provider when it runs (spec 067)
 )
 
 // The variables Rune gives the body of a task that applies a plan (spec 051).
@@ -616,7 +617,7 @@ var KnownAttributes = []string{
 	AttrParamDoc, AttrReturns, AttrReadonly, AttrAgentAllow,
 	AttrPlan, AttrApplies, AttrAgentOutput, AttrAgentSummary,
 	AttrReuse, AttrProblems, AttrService, AttrAffected,
-	AttrVerify,
+	AttrVerify, AttrSecret,
 }
 
 // Attribute is a `[name(args)]` annotation on a task. Most attributes carry a
@@ -624,13 +625,13 @@ var KnownAttributes = []string{
 // input/output glob lists; agent-allow and plan carry named string arguments.
 type Attribute struct {
 	Kind       string
-	Str        string     // confirm prompt, group name, doc, script cmd, working-directory, env name, problems or affected adapter, verify command
-	StrSp      token.Span // the span of the string of problems, affected or verify, for its diagnostics
+	Str        string     // confirm prompt, group name, doc, script cmd, working-directory, env name, problems or affected adapter, verify command, secret variable
+	StrSp      token.Span // the span of the string of problems, affected, verify or secret, for its diagnostics
 	Str2       string     // env value
 	Inputs     []Expr     // cache(inputs=[...])
 	Outputs    []Expr     // cache(outputs=[...])
 	HasOutputs bool
-	Allow      []*AllowPredicate // named string arguments of agent-allow(...), plan(...), service(...), problems(...), affected(...) and verify(...), in source order
+	Allow      []*AllowPredicate // named string arguments of agent-allow(...), plan(...), service(...), problems(...), affected(...), verify(...) and secret(...), in source order
 	Sp         token.Span
 }
 

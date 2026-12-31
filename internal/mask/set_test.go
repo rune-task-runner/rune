@@ -216,3 +216,60 @@ func TestSecretName(t *testing.T) {
 		}
 	}
 }
+
+// Spec 067 FR-019: a growing set masks what is added after its writers were
+// made, exemptions or not, and shares nothing with the set it came from.
+func TestGrowing(t *testing.T) {
+	base := NewSet([]string{"API_TOKEN=base-value"}, nil, []string{"DB_PASSWORD"})
+	a, b := base.Growing(), base.Growing()
+	a.Add("fetched-one", "line-one\r\nabc\nline-two", "base-value")
+	b.Add("fetched-two")
+	const in = "base-value fetched-one fetched-two line-one abc line-two"
+	for _, c := range []struct {
+		set  *Set
+		want string
+	}{
+		{base, "*** fetched-one fetched-two line-one abc line-two"},
+		{a, "*** *** fetched-two *** abc ***"},
+		{b, "*** fetched-one *** line-one abc line-two"},
+	} {
+		if got := c.set.MaskString(in); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
+// It is never empty, so no writer is left unwrapped before the first Add.
+func TestGrowingIsNeverEmpty(t *testing.T) {
+	var none *Set
+	g := none.Growing()
+	if g.Empty() {
+		t.Error("a growing set is empty")
+	}
+	if got := g.MaskString("text"); got != "text" {
+		t.Errorf("got %q", got)
+	}
+	g.Add()
+	g.Add("ab")
+	g.Add("abcd")
+	if got := g.MaskString("ab abcd"); got != "ab ***" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// A growing set tells what was added from what it began with, in a copy too.
+func TestMaskAdded(t *testing.T) {
+	base := NewSet([]string{"API_TOKEN=from-env"}, nil, nil)
+	g := base.Growing()
+	g.Add("fetched")
+	for name, s := range map[string]*Set{"growing": g, "a copy": g.Growing()} {
+		if got := s.MaskAdded("from-env fetched"); got != "from-env ***" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for name, s := range map[string]*Set{"nil": nil, "fixed": base, "nothing added": base.Growing()} {
+		if got := s.MaskAdded("from-env fetched"); got != "from-env fetched" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"github.com/rune-task-runner/rune/internal/diag"
 	"github.com/rune-task-runner/rune/internal/dotenv"
 	"github.com/rune-task-runner/rune/internal/eval"
+	"github.com/rune-task-runner/rune/internal/mask"
 	"github.com/rune-task-runner/rune/internal/parser"
 	"github.com/rune-task-runner/rune/internal/receipt"
 	rt "github.com/rune-task-runner/rune/internal/runtime"
@@ -151,6 +153,13 @@ func execute(opts Options, runefile string, args []string) error {
 	// so every downstream surface inherits it. The deferred flush runs after
 	// scheduler.Run has joined all tasks — the only always-safe flush point.
 	set := deriveMaskSet(env, tasks, settings.Secrets, settings.Unmasked)
+	// A run that can fetch secrets masks with a set they are added to. Any
+	// other keeps writing straight to the terminal.
+	var reached []*ast.Task
+	for _, inv := range rawInvs {
+		reached = append(reached, reachTasks(tasks, tasks[inv.name], func(t *ast.Task) bool { return t.AvailableOn(runtime.GOOS) })...)
+	}
+	set = secretSet(set, reached)
 	mopts, flushMask := maskOptions(opts, set)
 	defer flushMask()
 
@@ -183,6 +192,7 @@ func execute(opts Options, runefile string, args []string) error {
 		stdinTTY:  isTerminal(mopts.Stdin),
 		agent:     agentRun,
 		mask:      maskerFor(set),
+		secrets:   set,
 		surface:   surfaceCLI,
 		// A body of an agent's call started this rune: what it records
 		// names that call as its parent (spec 052).
@@ -244,6 +254,9 @@ func execute(opts Options, runefile string, args []string) error {
 		for _, inv := range invs {
 			if d := eng.preflightPolicy(inv.Task, inv.Params); d != nil {
 				return &TaskFailure{Err: errors.New(d.text(eng.mask))}
+			}
+			if err := eng.preflightSecrets(inv.Task); err != nil {
+				return &TaskFailure{Err: err}
 			}
 		}
 	}
@@ -333,6 +346,12 @@ type engine struct {
 	// mask hides secret values in the text of a policy refusal. Nil masks
 	// nothing.
 	mask func(string) string
+
+	// secrets is the mask set of this run, which takes the values its tasks
+	// fetch (spec 067). secretsAllowed is what the operator lets an agent's
+	// run use; it has no meaning for a person's.
+	secrets        *mask.Set
+	secretsAllowed *secretAllowance
 
 	// planIdent is what this load of the Runefile contributes to a plan's
 	// binding (spec 051). Zero when no task makes or applies a plan.
@@ -623,12 +642,21 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 		return err
 	}
 	defer check.sandboxDirs().end()
+	// Fetched below, right before the body or its check starts.
+	creds := e.secretsOf(task)
+	defer creds.release()
+	check.useSecrets(creds)
 
 	if cacheAttr != nil {
 		spec := e.cacheSpec(task, params, cacheAttr)
 		// A cached or reused body is checked too: what the check looks at can
 		// change without the inputs (spec 066).
 		verify := func(cached bool) error {
+			if check != nil {
+				if err := e.fetchSecrets(task, creds); err != nil {
+					return err
+				}
+			}
 			err := e.runCheck(check, run, cached)
 			// The record of an earlier run no longer describes what the body
 			// left. A cancelled check of a cached body says nothing.
@@ -647,13 +675,16 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 		if e.tryReuse(task, params, run, d.InputFiles, derr) {
 			return verify(true)
 		}
+		if err := e.fetchSecrets(task, creds); err != nil {
+			return err
+		}
 		// "running" is an active status label (FR-014).
 		fmt.Fprintf(e.opts.Stderr, "%s: %s\n", e.theme.Success.Render("running"), task.Name)
 		e.bodyStarting(run, d.InputFiles)
 		if derr != nil {
 			run.inputsUnknown()
 		}
-		if err := e.runBody(task, params, check.sandboxDirs()); err != nil {
+		if err := e.runBody(task, params, creds, check.sandboxDirs()); err != nil {
 			e.bodyFailed(check, err)
 			return err
 		}
@@ -668,11 +699,17 @@ func (e *engine) executeTask(task *ast.Task, params eval.Args, run *receiptRun) 
 		return nil
 	}
 
-	if e.tryReuse(task, params, run, nil, nil) {
+	reused := e.tryReuse(task, params, run, nil, nil)
+	if !reused || check != nil {
+		if err := e.fetchSecrets(task, creds); err != nil {
+			return err
+		}
+	}
+	if reused {
 		return e.runCheck(check, run, true)
 	}
 	e.bodyStarting(run, nil)
-	if err := e.runBody(task, params, check.sandboxDirs()); err != nil {
+	if err := e.runBody(task, params, creds, check.sandboxDirs()); err != nil {
 		e.bodyFailed(check, err)
 		return err
 	}
@@ -719,6 +756,13 @@ func (e *engine) executeFailHook(task *ast.Task, params eval.Args, f scheduler.F
 		return err
 	}
 	defer check.sandboxDirs().end()
+	creds := e.secretsOf(task)
+	defer creds.release()
+	check.useSecrets(creds)
+	// Not printed here either.
+	if err := creds.fetch(); err != nil {
+		return err
+	}
 	// "diagnosing" is an active status label like "running:" (label styled,
 	// name plain) so the post-mortem is visible at the point of failure.
 	fmt.Fprintf(e.opts.Stderr, "%s: %s\n", e.theme.Warning.Render("diagnosing"), task.Name)
@@ -733,7 +777,7 @@ func (e *engine) executeFailHook(task *ast.Task, params eval.Args, f scheduler.F
 		"RUNE_FAILED_PHASE=" + failedPhase(f.Err),
 	}
 	e.bodyStarting(run, nil)
-	if err := e.runBodyTo(task, params, stdout, failEnv, check.sandboxDirs()); err != nil {
+	if err := e.runBodyTo(task, params, stdout, failEnv, creds, check.sandboxDirs()); err != nil {
 		e.bodyFailed(check, err)
 		return err
 	}
@@ -772,8 +816,8 @@ func (e *engine) Warnf(format string, args ...any) {
 }
 
 // runBody interpolates and runs a task body via the selected executor.
-func (e *engine) runBody(task *ast.Task, params eval.Args, dirs *bodyDirs) error {
-	return e.runBodyTo(task, params, e.opts.Stdout, nil, dirs)
+func (e *engine) runBody(task *ast.Task, params eval.Args, creds *taskSecrets, dirs *bodyDirs) error {
+	return e.runBodyTo(task, params, e.opts.Stdout, nil, creds, dirs)
 }
 
 // runBodyTo is runBody with an explicit stdout sink and optional extra
@@ -781,7 +825,7 @@ func (e *engine) runBody(task *ast.Task, params eval.Args, dirs *bodyDirs) error
 // stdout into the fix-suggestion capture, and every hook run appends the
 // failure context (contracts/failure-env.md). extraEnv comes last so it wins
 // over static declarations of the same names. dirs is launchConfined's.
-func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, extraEnv []string, dirs *bodyDirs) error {
+func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, extraEnv []string, creds *taskSecrets, dirs *bodyDirs) error {
 	ev := eval.New(e.scope.WithArgs(params))
 
 	lines := make([]shell.Line, 0, len(task.Body))
@@ -799,7 +843,7 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 	}
 
 	dir := e.taskDir(task)
-	env := e.bodyEnv(task, params, extraEnv)
+	env := e.bodyEnv(task, params, creds, extraEnv)
 
 	sel := rt.Select(task, e.settings)
 	stderr := io.Writer(e.opts.Stderr)
@@ -838,7 +882,14 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 		// A body cancelled before it started gets no report, as in the
 		// sandbox; its error is still the one returned.
 		cancelled := e.ctx.Err()
-		err = e.runExecutor(task, sel, lines, dir, env, stdout, stderr)
+		run := func(program func(context.Context, *exec.Cmd) error) error {
+			return e.runExecutor(task, sel, lines, dir, env, stdout, stderr, program)
+		}
+		if creds != nil {
+			err = e.runWithSecrets(run)
+		} else {
+			err = run(nil)
+		}
 		if cancelled != nil {
 			finishProblems(&bodyNotRunError{err: cancelled})
 		} else {
@@ -861,9 +912,9 @@ func (e *engine) runBodyTo(task *ast.Task, params eval.Args, stdout io.Writer, e
 }
 
 // bodyEnv is the environment of the task's body and of its check: the
-// task's, then extraEnv, then the plan it applies.
-func (e *engine) bodyEnv(task *ast.Task, params eval.Args, extraEnv []string) []string {
-	env := e.taskEnv(task)
+// task's, then its credentials, extraEnv and the plan it applies.
+func (e *engine) bodyEnv(task *ast.Task, params eval.Args, creds *taskSecrets, extraEnv []string) []string {
+	env := creds.environ(e.taskEnv(task))
 	// Last, so that nothing else of these names reaches the body in their
 	// place (spec 051).
 	extraEnv = append(slices.Clip(extraEnv), e.planEnv(task, params)...)
@@ -879,7 +930,8 @@ func (e *engine) bodyEnv(task *ast.Task, params eval.Args, extraEnv []string) []
 }
 
 // runExecutor runs a body in this process with the executor selected for it.
-func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer) error {
+// program, when set, runs each program the body's executor starts.
+func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Line, dir string, env []string, stdout, stderr io.Writer, program func(context.Context, *exec.Cmd) error) error {
 	switch sel.Kind {
 	case rt.KindAgent:
 		return e.executeAgent(task, lines, dir, env, stdout, stderr)
@@ -892,6 +944,7 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 			Env:       env,
 			Quiet:     e.settings.Quiet || e.opts.Quiet,
 			EchoStyle: func(s string) string { return e.theme.Muted.Render(s) },
+			Run:       program,
 		})
 	case rt.KindInterp:
 		script := joinBody(lines)
@@ -905,6 +958,7 @@ func (e *engine) runExecutor(task *ast.Task, sel rt.Selection, lines []shell.Lin
 			Stderr: stderr,
 			Dir:    dir,
 			Env:    env,
+			Run:    program,
 		})
 	}
 	return &UsageError{Err: errorf("executor %q is not supported yet", sel.Display)}
@@ -1180,6 +1234,14 @@ func resolveWorkDir(runefile, setting string) string {
 	return filepath.Join(base, setting)
 }
 
+// dotenvPath is the file of `set dotenv`.
+func dotenvPath(settings config.Settings, root string) string {
+	if filepath.IsAbs(settings.Dotenv) {
+		return settings.Dotenv
+	}
+	return filepath.Join(root, settings.Dotenv)
+}
+
 // buildEnv assembles the task environment: the inherited process environment,
 // any `set dotenv` file, plus — when `set export` is active — every
 // successfully-resolved module variable.
@@ -1189,11 +1251,7 @@ func resolveWorkDir(runefile, setting string) string {
 func buildEnv(settings config.Settings, scope *eval.Scope, root string) (env, dotenvPairs []string) {
 	env = os.Environ()
 	if settings.Dotenv != "" {
-		path := settings.Dotenv
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
-		}
-		if pairs, err := dotenv.Load(path); err == nil {
+		if pairs, err := dotenv.Load(dotenvPath(settings, root)); err == nil {
 			dotenvPairs = pairs
 			env = append(env, pairs...)
 		}

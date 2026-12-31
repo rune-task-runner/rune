@@ -21,6 +21,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == SandboxWorkerArg {
 		os.Exit(SandboxWorker(context.Background()))
 	}
+	// A run of this binary under the name of a secret provider's program.
+	if dir := os.Getenv(fakeProviderVar); dir != "" && isFakeProvider(os.Args[0]) {
+		os.Exit(runFakeProvider(dir, os.Args))
+	}
 	// A run of this binary as the HTTP server a service test starts.
 	if len(os.Args) >= 2 && os.Args[1] == serviceTestServerArg {
 		os.Exit(runServiceTestServer(os.Args[2:]))

@@ -84,6 +84,15 @@ approval one call at a time; see
 [Approving a destructive call in the client](#approving-a-destructive-call-in-the-client)
 and [Security model](#security-model-secure-by-default).
 
+**Letting a task use its credentials:**
+
+```sh
+rune mcp --allow-secret deploy=aws-sso:prod-deployer
+```
+
+A call that can reach a task with a `[secret]` is refused unless you name the task and the
+reference; see [Secrets for a call](#secrets-for-a-call).
+
 **Choosing which tasks agents see:**
 
 ```sh
@@ -699,6 +708,40 @@ The check runs under the rules of the task's body: the same `[agent-allow]` poli
 masking, output limit and [sandbox](#the-sandbox), with a network only when the task has
 `[network]`. [`[problems]`](#problems-from-task-output) reads the body's output, not the check's.
 
+## Secrets for a call
+
+A task with [`[secret]`](how-to/secrets.md) gets a credential when it runs. An agent can call it,
+and never sees the value: the result, the errors and the logs have `***`, and the tool's
+description does not name the reference.
+
+You allow each one when you start the server, as `TASK=REFERENCE`, with the flag repeated:
+
+```sh
+rune mcp --allow-secret deploy=aws-sso:prod-deployer \
+         --allow-secret 'deploy=vault:database/creds/app#password'
+```
+
+A reference the task does not have, or a task that does not exist, stops the server at start.
+Without the allowance a call is refused before anything runs, also when it reaches the task
+through a dependency or a hook:
+
+```text
+task "deploy" was not run: it uses the secret aws-sso:prod-deployer, which the operator has not allowed; they can start the server with --allow-secret deploy=aws-sso:prod-deployer
+```
+
+- **An allowance ends with a change.** It holds for the Runefile, its imports, its settings and
+  its `set dotenv` file as they were at start. After a [reload](#reloading) of a changed one every task that reaches a
+  secret is refused, and the other tasks run. Check the change and restart the server, or undo it.
+- **It approves nothing else.** `[agent-allow]`, `[confirm]` and the sandbox apply first, and
+  nothing is fetched for a call they refuse.
+- **Each call has its own.** Calls that run at once share no credential, and Rune keeps none.
+- **Only a server can allow one.** An `(agent)` task's agent, and a `rune` that a task of an
+  agent's call starts, cannot run a task with a `[secret]`.
+- **A `[context]` task needs it too.** It runs for the agent. Without the allowance the agent gets
+  no project context.
+
+A refused call is in the [audit log](#the-audit-log) as `policy`.
+
 ## Service tasks
 
 A task's tool call ends when its body ends. A development server does not end, so an agent
@@ -996,7 +1039,9 @@ reloaded Runefile: 1 tool added, 0 removed, 0 changed
   successful reload, and sessions that start later receive its new output. A session that is
   already open keeps the instructions it was given, so on stdio the task is not run again.
 - **What is not watched.** `.env` files and the scripts your tasks call. A reload reads
-  `.env` files again, but a change to one does not start a reload.
+  `.env` files again, but a change to one does not start a reload. The exception is a Runefile
+  with a [`[secret]`](#secrets-for-a-call): its `set dotenv` file is watched, since a change to
+  it ends what the operator allowed.
 
 With reloading, whoever can write the Runefile can change what a tool runs while the server
 is up. `[confirm]` tasks still need `--allow-destructive` by name or your approval of the
@@ -1044,6 +1089,10 @@ Exposing tasks to an agent grants execution capability, so Rune is conservative 
   the person at the client approved that plan, and only once. A grant with
   `--allow-destructive` approves no plan; see
   [Applying a reviewed plan](#applying-a-reviewed-plan).
+- **A task's credentials are the operator's to allow.** A `[secret]` is fetched for an agent's
+  call only when you named its task and reference with `--allow-secret`, and only while the
+  Runefile is the one you started the server with; see
+  [Secrets for a call](#secrets-for-a-call).
 - **The operator chooses which tasks are tools.** `--allow` and `--deny` narrow the tool
   list. They never add to it: a private task, the `[context]` hook, and a task restricted
   to another OS stay unexposed even when `--allow` names them.
@@ -1723,8 +1772,8 @@ plan fails in the tool. It does not undo a partial apply.
 - A version manager's shim keeps one identity across the versions it selects, because the
   tool's identity is the executable the name resolves to.
 - A dotenv file edited under a running server changes nothing for that server until it
-  restarts. The file is not watched, and the server keeps the configuration it loaded, so its
-  own plans stay valid for it. The command line, and a server started or reloaded since, read
+  restarts. The file is watched only when a task has a [`[secret]`](#secrets-for-a-call), and
+  otherwise the server keeps the configuration it loaded, so its own plans stay valid for it. The command line, and a server started or reloaded since, read
   the changed file and refuse the apply: the configuration changed.
 
 **Trusted execution assumptions.**
@@ -1934,8 +1983,8 @@ empty for it, and read-only:
 - The socket named by `SSH_AUTH_SOCK`, and the socket of a `DOCKER_HOST` that starts with
   `unix://`.
 - In your home directory, when they exist: `.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`,
-  `.docker`, `.config/gcloud`, `.config/gh`, `.netrc`, `.git-credentials`, `.npmrc`,
-  `.pypirc` and `.password-store`. This holds when the Runefile is in the home directory
+  `.docker`, `.config/gcloud`, `.config/gh`, `.config/op`, `.vault-token`, `.netrc`,
+  `.git-credentials`, `.npmrc`, `.pypirc` and `.password-store`. This holds when the Runefile is in the home directory
   itself.
 
 A task sees only the null, zero, full, random and terminal devices, and only its own

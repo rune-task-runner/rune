@@ -15,8 +15,9 @@ jobs:
       fail-fast: false
       matrix:
         # No macOS: its runners queued until the job was cancelled, and Rune has
-        # no macOS-specific code; the Unix paths run on ubuntu.
-        os: [ubuntu-latest, windows-latest]
+        # no macOS-specific code; the Unix paths run on ubuntu. No Windows: it
+        # took the longest, and Rune is no longer released for it.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

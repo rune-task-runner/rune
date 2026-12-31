@@ -189,6 +189,21 @@ func TestServeMCPUsageErrorRunsNoRunefileCode(t *testing.T) {
 		}
 	}
 
+	// The same for --allow-secret, whose values need the tasks (spec 067).
+	for _, v := range []string{"clean", "claen=op://a/b/c", "clean=op://a/b/c"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "Runefile"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := ServeMCP(Options{Cwd: dir, Stderr: &bytes.Buffer{}, MCPAllowSecret: []string{v}}, false, "", "")
+		if CodeFor(err) != ExitUsage || !strings.HasPrefix(err.Error(), "--allow-secret: ") && !strings.Contains(err.Error(), "in --allow-secret") {
+			t.Errorf("ServeMCP with %q: %v", v, err)
+		}
+		if _, statErr := os.Stat(filepath.Join(dir, "context.done")); statErr == nil {
+			t.Errorf("ServeMCP with %q ran the [context] hook before failing", v)
+		}
+	}
+
 	// The empty name is reported before the Runefile is even looked for.
 	err := ServeMCP(Options{Cwd: t.TempDir(), Stderr: &bytes.Buffer{}, MCPAllowDestructive: []string{""}}, false, "", "")
 	if err == nil || err.Error() != "--allow-destructive: empty task name" {

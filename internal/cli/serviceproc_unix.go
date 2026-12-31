@@ -24,6 +24,15 @@ func ownTree(cmd *exec.Cmd) *procTree {
 	return &procTree{}
 }
 
+// ownSession is ownTree in a session of its own, which has no terminal: a
+// program that asks for a password there fails instead of stopping.
+func ownSession(cmd *exec.Cmd) *procTree {
+	tree := ownTree(cmd)
+	// The leader of a session leads a process group too.
+	cmd.SysProcAttr.Setpgid, cmd.SysProcAttr.Setsid = false, true
+	return tree
+}
+
 // adopt records the group of the started worker. It runs before the worker
 // reads its job, so nothing of the body runs outside the group.
 func (t *procTree) adopt(p *os.Process) error {
@@ -37,6 +46,15 @@ func (t *procTree) kill() {
 		_ = syscall.Kill(-t.pgid, syscall.SIGKILL)
 	}
 }
+
+// interrupt asks every process of the group to end, as Ctrl-C does, and
+// reports whether it could.
+func (t *procTree) interrupt() bool {
+	return t.pgid > 0 && syscall.Kill(-t.pgid, syscall.SIGINT) == nil
+}
+
+// keep lets what is left of the tree outlive release, as a group does.
+func (t *procTree) keep() {}
 
 // release frees what the tree holds. A process group holds nothing.
 func (t *procTree) release() {}

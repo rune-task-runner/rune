@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ import (
 // is started. After a pause, which lets the tree adopt it first, cmd.exe
 // starts the test HTTP server as its child: a grandchild of the server. It
 // returns once the grandchild answers.
-func startJobTree(t *testing.T) (*procTree, string) {
+func startJobTree(t *testing.T) (*procTree, string, int) {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -42,7 +43,7 @@ func startJobTree(t *testing.T) (*procTree, string) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return tree, addr
+	return tree, addr, cmd.Process.Pid
 }
 
 func answers(addr string) bool {
@@ -67,7 +68,7 @@ func waitSilent(t *testing.T, addr string) {
 
 // Spec 064 R8: ending the job ends the worker's grandchildren.
 func TestJobKillEndsGrandchildren(t *testing.T) {
-	tree, addr := startJobTree(t)
+	tree, addr, _ := startJobTree(t)
 	tree.kill()
 	waitSilent(t, addr)
 }
@@ -75,15 +76,32 @@ func TestJobKillEndsGrandchildren(t *testing.T) {
 // Spec 064 R9: closing the job, as the end of the server does, ends what is
 // in it.
 func TestJobCloseEndsGrandchildren(t *testing.T) {
-	tree, addr := startJobTree(t)
+	tree, addr, _ := startJobTree(t)
 	tree.release()
 	waitSilent(t, addr)
 	tree.release()
 }
 
+// Spec 067: what a body with credentials leaves behind goes on after the
+// program that started it has ended.
+func TestJobKeepLeavesGrandchildren(t *testing.T) {
+	tree, addr, pid := startJobTree(t)
+	t.Cleanup(func() { _ = exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run() })
+	tree.keep()
+	tree.release()
+	time.Sleep(500 * time.Millisecond)
+	if !answers(addr) {
+		t.Error("closing the job ended what was left in it")
+	}
+}
+
 func TestProcTreeEdges(t *testing.T) {
 	(&procTree{}).kill()
+	(&procTree{}).keep()
 	(&procTree{}).release()
+	if (&procTree{}).interrupt() {
+		t.Error("an interrupt was sent")
+	}
 	if got := endCommand(42); got != "taskkill /T /F /PID 42" {
 		t.Errorf("endCommand = %q", got)
 	}

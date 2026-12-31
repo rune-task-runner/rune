@@ -120,7 +120,7 @@ human should decide: the bump and the go-ahead.
    - **Bill of materials** retrievable from the registry.
    - **Image contract:** `scripts/check-image.sh ghcr.io/<repo>:<version> <version>`.
    - **Binary identity:** the binary in the image equals the one in the archive, per platform.
-   - For a stable release: Homebrew tap and Scoop bucket got their commits.
+   - For a stable release: Homebrew tap got its commit.
 
    Tools: `cosign` ships in the `goreleaser/goreleaser` image, and `crane` installs with
    `go install github.com/google/go-containerregistry/cmd/crane@v0.22.1` in a `golang`
@@ -138,7 +138,7 @@ human should decide: the bump and the go-ahead.
 
 When a change touches **how** a release is built or published (the image build, signing, the
 workflow, the base image), cut an rc before the stable release. A prerelease runs the real
-workflow, but never moves `latest`, skips Homebrew and Scoop (`skip_upload: auto`), and never
+workflow, but never moves `latest`, skips Homebrew (`skip_upload: auto`), and never
 publishes the extension, so a fault stays contained. Changes to release steps cannot be
 exercised any other way: CI's dry run is a snapshot and skips publishing, signing and the
 changelog. Test such changes locally as far as possible first (run the exact `git cliff`
@@ -163,8 +163,8 @@ under a `base-<id>` tag and is pinned by digest in `.goreleaser.yaml` and `.ko.y
 
 If `watch` reports a failure, or a release ends up partial, **don't blindly re-trigger.** Read
 `references/recover.md` — the workflow is designed to be safely re-runnable, but the exact move
-depends on *where* it failed (before vs. after the tag was pushed, and whether the Homebrew/
-Scoop commits went through). Diagnose first, then act.
+depends on *where* it failed (before vs. after the tag was pushed, and whether the Homebrew
+commit went through). Diagnose first, then act.
 
 ## Guardrails
 

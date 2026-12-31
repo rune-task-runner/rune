@@ -42,7 +42,7 @@ const (
 // sees empty: stores of credentials and the sockets that go with them.
 var homeCredentials = []string{
 	".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker",
-	".config/gcloud", ".config/gh",
+	".config/gcloud", ".config/gh", ".config/op", ".vault-token",
 	".netrc", ".git-credentials", ".npmrc", ".pypirc", ".password-store",
 }
 

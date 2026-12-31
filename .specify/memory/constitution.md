@@ -1,22 +1,23 @@
 <!--
 Sync Impact Report
-- Version: 1.4.1 → 1.5.0
-- Rationale: MINOR amendment, a new commitment inside an existing principle.
-  Principle VII states the security defaults of the agent surface. Until now a
-  task an agent called ran as an ordinary process of the server's user, and
-  `[network]` was a hint. Spec 053 (issue #51) makes the operating system
-  confine such a task: no network unless the author declares `[network]`, and
-  writes only inside the project. Where no backend can do that the call is
-  refused, unless the operator started the server unsandboxed. The principle now
-  states that default. No principle is removed or redefined. Proposed with
-  spec 053. The maintainer's merge of that pull request is the approval; until
-  then this text is a proposal.
-- Modified principles: VII AI-Native, Secure by Default (one sentence added).
-- Principle V (Boringly Portable) is unaffected in its text: Rune stays pure Go
-  and one static binary on Linux, macOS and Windows. The sandbox backend is a
-  separate program (bubblewrap), optional, on Linux only, and needed only by
-  the agent surface. Spec 053's plan records it in Complexity Tracking.
-- Modified sections: none.
+- Version: 1.5.0 → 2.0.0
+- Rationale: MAJOR, for the second of two amendments.
+  Principle V redefined: Rune is released for Linux and macOS, no longer for
+  Windows. The maintainer decided it on 2026-12-31. CI tests on Linux alone,
+  which principle VI and the gates now say; it had already stopped testing on
+  macOS. The code for Windows stays, untested.
+  Principle VII named two sources of secrets: the environment and the agent
+  CLI's own session. Spec 067 (issue #63) adds a third: a secret a task names by
+  reference, which Rune fetches from a provider when that task runs. The
+  principle now names it with its limits: the reference is in the Runefile and
+  the value never is, only the task that names it receives the value, and an
+  agent's call uses it only when the operator allowed that reference for that
+  task. Proposed with spec 067. The maintainer's merge of that pull request
+  approves both; until then this text is a proposal.
+- Modified principles: V Boringly Portable, VI Test-First, Multi-Layer
+  Verification (the systems named), VII AI-Native, Secure by Default (one
+  sentence changed, two added).
+- Modified sections: Quality Gates 2 and 3 (the systems named).
 - Added sections: none. Removed sections: none.
 - Templates requiring review: .specify/templates/plan-template.md (Constitution
   Check gate references these principles): no structural change needed.
@@ -67,9 +68,9 @@ parser code ships. Engine logic lives in small, focused `internal/` packages
 
 ### V. Boringly Portable
 Rune is pure Go, built with `CGO_ENABLED=0`, and ships as a single static binary
-on Linux, macOS, and Windows. The default shell executor is `mvdan.cc/sh/v3`, never
+on Linux and macOS. The default shell executor is `mvdan.cc/sh/v3`, never
 the system `/bin/sh`, so behaviour does not depend on the host shell. Paths in docs
-and examples use forward slashes. No WSL or Git-Bash workarounds.
+and examples use forward slashes.
 
 ### VI. Test-First, Multi-Layer Verification
 Development is test-first (Red-Green-Refactor). Verification is layered: golden
@@ -77,7 +78,7 @@ files (compared by default, regenerated deliberately — never hand-edited to ma
 test pass), binary-level integration tests asserting stdout/stderr/exit, fuzz
 targets for the lexer and parser, and a compatibility corpus that fails on silent
 grammar drift. Documentation is a tested fixture: examples are run and links are
-checked. CI runs on Linux, macOS, and Windows.
+checked. CI runs on Linux.
 
 ### VII. AI-Native, Secure by Default
 MCP (Model Context Protocol) is first-class: tasks are exposed as tools. Destructive
@@ -94,8 +95,11 @@ operating system where a backend exists: it has no network unless its author dec
 `[network]`, and it writes only inside the project. Where no backend exists the call is
 refused, unless the operator started the server unsandboxed, which every record states.
 Secrets come only
-from the environment or the agent CLI's own session — never from a Runefile, and
-never surfaced in task descriptions, schemas, or listings. Any remote MCP endpoint
+from the environment, the agent CLI's own session, or a provider that a task names by
+reference with `[secret]`: never from a Runefile, and never surfaced in task
+descriptions, schemas, or listings. A secret fetched by reference reaches only the task
+that names it, while it runs, and is masked everywhere Rune writes. An agent's call uses
+one only when the operator allowed that reference for that task when the server started. Any remote MCP endpoint
 is opt-in, localhost-bound, and token-gated.
 
 ### VIII. Go Engineering Discipline
@@ -132,9 +136,8 @@ must pass to merge:
 
 1. **lint** — `golangci-lint run` is clean (covers gofmt/gofumpt/goimports and
    `go vet`).
-2. **test** — the full suite with the race detector (`-race`) on Linux, macOS, and
-   Windows.
-3. **build** — the static, CGO-free binary compiles on all three OSes.
+2. **test**: the full suite with the race detector (`-race`) on Linux.
+3. **build**: the static, CGO-free binary compiles on Linux and macOS.
 4. **golden** — committed golden files match a fresh regeneration.
 5. **fuzz-smoke** — the lexer and parser fuzz targets build and run briefly.
 6. **docs-verify** — the `test/docs` harness passes: examples validate and run,
@@ -153,4 +156,4 @@ versioning: MAJOR for removing or redefining a principle, MINOR for adding a
 principle or section, PATCH for clarifications. Reviewers verify that changes
 comply with the principles in force.
 
-**Version**: 1.5.0 | **Ratified**: 2026-06-10 | **Last Amended**: 2026-11-18
+**Version**: 2.0.0 | **Ratified**: 2026-06-10 | **Last Amended**: 2026-12-31

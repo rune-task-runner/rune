@@ -99,8 +99,8 @@ human should decide: the bump and the go-ahead.
 
 If `watch` reports a failure, or a release ends up partial, **don't blindly re-trigger.** Read
 `references/recover.md` — the workflow is designed to be safely re-runnable, but the exact move
-depends on *where* it failed (before vs. after the tag was pushed, and whether the Homebrew/
-Scoop commits went through). Diagnose first, then act.
+depends on *where* it failed (before vs. after the tag was pushed, and whether the Homebrew
+commit went through). Diagnose first, then act.
 
 ## Guardrails
 

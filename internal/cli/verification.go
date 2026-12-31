@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -37,7 +38,8 @@ type taskCheck struct {
 	stdout   io.Writer // nil means the run's
 	extraEnv []string
 
-	dirs bodyDirs // shared with the body, when the run has a sandbox
+	dirs    bodyDirs     // shared with the body, when the run has a sandbox
+	secrets *taskSecrets // the body's credentials
 }
 
 // sandboxDirs are the directories c shares with its body, or nil when there
@@ -47,6 +49,13 @@ func (c *taskCheck) sandboxDirs() *bodyDirs {
 		return nil
 	}
 	return &c.dirs
+}
+
+// useSecrets gives c the credentials of its body.
+func (c *taskCheck) useSecrets(s *taskSecrets) {
+	if c != nil {
+		c.secrets = s
+	}
 }
 
 // prepareCheck resolves the task's check in the scope of its body, or
@@ -118,7 +127,7 @@ func (e *engine) runCheck(c *taskCheck, run *receiptRun, cached bool) error {
 func (e *engine) execCheck(ctx context.Context, c *taskCheck) error {
 	sel := rt.SelectCheck(e.settings)
 	lines := []shell.Line{c.line}
-	dir, env := e.taskDir(c.task), e.bodyEnv(c.task, c.params, c.extraEnv)
+	dir, env := e.taskDir(c.task), e.bodyEnv(c.task, c.params, c.secrets, c.extraEnv)
 	stdout := c.stdout
 	if stdout == nil {
 		stdout = e.opts.Stdout
@@ -138,26 +147,33 @@ func (e *engine) execCheck(ctx context.Context, c *taskCheck) error {
 	})
 }
 
-// checkAbandonDelay is how long after the end of its context a check in the
-// built-in shell is waited for. It is longer than runTree takes.
-const checkAbandonDelay = workerWaitDelay + time.Second
+// abandonDelay is how long after the end of its context a check in the
+// built-in shell, or a body with credentials, is waited for. It is longer than
+// runTree takes.
+const abandonDelay = workerWaitDelay + time.Second
 
 // runCheckShell runs lines in the built-in shell and ends every program they
 // started before it returns, those in the background too: Rune may exit right
 // after. A shell that ctx cannot stop, such as one that opens a named pipe
-// nobody writes to, is left behind after checkAbandonDelay.
+// nobody writes to, is left behind after abandonDelay.
 func runCheckShell(ctx context.Context, task string, lines []shell.Line, opts shell.Options) error {
 	programs := &checkPrograms{}
 	opts.Run = programs.run
-	done := make(chan error, 1)
-	go func() {
+	return abandonable(ctx, func() error {
 		shellCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		err := shell.Run(shellCtx, task, lines, opts)
 		cancel()
 		programs.end()
-		done <- err
-	}()
+		return err
+	})
+}
+
+// abandonable returns what run does, or the error of ctx when run has not
+// returned abandonDelay after ctx ended. run then goes on by itself.
+func abandonable(ctx context.Context, run func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- run() }()
 	select {
 	case err := <-done:
 		return err
@@ -166,7 +182,7 @@ func runCheckShell(ctx context.Context, task string, lines []shell.Line, opts sh
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(checkAbandonDelay):
+	case <-time.After(abandonDelay):
 		return ctx.Err()
 	}
 }
@@ -205,23 +221,44 @@ func (p *checkPrograms) end() {
 // is ended when ctx is. A process that leaves the tree and keeps an output
 // pipe open is not waited for longer than workerWaitDelay.
 func runTree(ctx context.Context, cmd *exec.Cmd) error {
-	tree := ownTree(cmd)
-	cmd.WaitDelay = workerWaitDelay
+	return runInTree(ctx, cmd, ownTree(cmd), workerWaitDelay, 0)
+}
+
+// runInTree is runTree in tree, which cmd is set up to start in, with
+// waitDelay for the output pipes (0 is without a limit). With a grace the
+// tree gets an interrupt and that long before it is ended, and what it leaves
+// behind when it ends by itself goes on.
+func runInTree(ctx context.Context, cmd *exec.Cmd, tree *procTree, waitDelay, grace time.Duration) error {
+	cmd.WaitDelay = waitDelay
+	if grace > 0 && cmd.Cancel != nil {
+		// exec.CommandContext would kill the program when ctx ends, before it
+		// could act on the interrupt.
+		cmd.Cancel = func() error { return os.ErrProcessDone }
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	defer tree.release()
 	// Without a tree only the program itself can be ended.
 	_ = tree.adopt(cmd.Process)
-	killed := make(chan struct{})
+	killed, ended := make(chan struct{}), make(chan struct{})
 	stop := context.AfterFunc(ctx, func() {
 		defer close(killed)
+		if grace > 0 && tree.interrupt() {
+			select {
+			case <-ended:
+			case <-time.After(grace):
+			}
+		}
 		tree.kill()
 		_ = cmd.Process.Kill()
 	})
 	err := cmd.Wait()
+	close(ended)
 	if !stop() {
 		<-killed
+	} else if grace > 0 {
+		tree.keep()
 	}
 	// The program ended well and left a process with its output pipe.
 	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {

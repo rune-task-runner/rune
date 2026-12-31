@@ -138,3 +138,22 @@ func TestCallFailHookEnvContext(t *testing.T) {
 		t.Errorf("FixSuggestion = %q, want %q", res.FixSuggestion, "failed=test code=7")
 	}
 }
+
+// A body that was not waited for can write while the result is made.
+func TestCappedBufferIsReadWhileWritten(t *testing.T) {
+	c := &cappedBuffer{max: 100}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 200 {
+			_, _ = c.Write([]byte("x"))
+		}
+	}()
+	for range 200 {
+		_ = c.String()
+	}
+	<-done
+	if got := len(c.String()); got != 100 {
+		t.Errorf("kept %d bytes, want 100", got)
+	}
+}

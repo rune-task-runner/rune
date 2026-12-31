@@ -46,7 +46,7 @@ Two things make this more than a pile of shell scripts:
 |---|---|---|
 | Runs a task when you ask | **Always** | Only if it thinks output is "out of date" |
 | Skipping work | Opt-in per task via `[cache(...)]`, and logged | Implicit, timestamp-based |
-| Cross-platform shell | **Built in** (pure-Go shell; same on Linux/macOS/Windows) | Depends on the system shell |
+| Cross-platform shell | **Built in** (pure-Go shell; same on Linux and macOS) | Depends on the system shell |
 | AI agents run your tasks | First-class (MCP) | Not a concept |
 
 If you've used [`just`](https://github.com/casey/just), Rune will feel familiar — with a
@@ -57,7 +57,7 @@ cross-platform shell, static validation, and the agent/MCP layer added.
 - You want one obvious place for "how do I build / test / deploy this?"
 - You're replacing a `Makefile` full of `.PHONY` targets or a folder of ad-hoc scripts.
 - You want the **same** commands to work for teammates, CI, and AI agents.
-- You need tasks that behave identically on Linux, macOS, and Windows.
+- You need tasks that behave identically on Linux and macOS.
 
 ## Don't reach for Rune when…
 

@@ -32,18 +32,21 @@ type pathRecorder struct {
 	// read holds the recorded files a load got the content of. The others
 	// were looked for and not found.
 	read map[string]bool
+	// beside are the recorded files that are watched and no part of the
+	// Runefile.
+	beside map[string]bool
 }
 
 // found lists the files the load read, the Runefile first.
 func (r *pathRecorder) found() []string {
-	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return !r.read[path] })
+	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return !r.read[path] || r.beside[path] })
 }
 
 // notFound lists the files the load looked for and did not find: the
 // candidate names of a module found under a later name, and optional
 // imports. A task that creates one changes the next load (spec 053).
 func (r *pathRecorder) notFound() []string {
-	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return r.read[path] })
+	return slices.DeleteFunc(slices.Clone(r.paths), func(path string) bool { return r.read[path] || r.beside[path] })
 }
 
 // addRead records the Runefile itself, which a load reads before it has a
@@ -51,6 +54,23 @@ func (r *pathRecorder) notFound() []string {
 func (r *pathRecorder) addRead(path string) {
 	r.add(path)
 	r.markRead(path)
+}
+
+// addBeside records a file a change of which has to reload the Runefile
+// without being one of its files.
+func (r *pathRecorder) addBeside(path string) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	if _, ok := r.seen[abs]; ok {
+		return
+	}
+	r.add(abs)
+	if r.beside == nil {
+		r.beside = map[string]bool{}
+	}
+	r.beside[abs] = true
 }
 
 // markRead records that the load has the content of path.
@@ -139,6 +159,10 @@ type reloader struct {
 	// The operator's flags, fixed for the life of the server.
 	granted, allow, deny []string
 	flagLimit            int
+	secrets              map[string]bool
+	// approved is the load the operator started the server with. The secrets
+	// hold for a load that is the same (spec 067).
+	approved planIdentity
 	// useHTTP says new sessions can start, so a reload reruns the [context]
 	// hook for them. On stdio the one session already has its instructions.
 	useHTTP bool
@@ -166,13 +190,14 @@ type reloader struct {
 	sandbox *sandboxState
 }
 
-// configure gives a freshly loaded adapter the operator's grants and output
-// limit, as at start.
+// configure gives a freshly loaded adapter the operator's grants, secrets
+// and output limit, as at start.
 func (r *reloader) configure(a *mcpAdapter) {
 	a.grants = make(map[string]bool, len(r.granted))
 	for _, name := range r.granted {
 		a.grants[name] = true
 	}
+	a.secretsAllowed = &secretAllowance{refs: r.secrets, changed: a.ident != r.approved}
 	a.outputLimit = r.flagLimit
 	a.sandbox = r.sandbox
 }

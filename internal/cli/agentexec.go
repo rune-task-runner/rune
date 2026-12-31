@@ -49,7 +49,7 @@ func (e *engine) executeAgent(task *ast.Task, lines []shell.Line, dir string, en
 		}
 	}
 
-	finalText, err := agent.CLIProvider{}.Run(e.ctx, buildAgentPrompt(contextText, joinBody(lines)), opts)
+	finalText, err := agent.CLIProvider{}.Run(e.ctx, buildAgentPrompt(contextText, e.agentPrompt(lines)), opts)
 	finish(err)
 	if err != nil {
 		return err
@@ -143,8 +143,13 @@ func (e *engine) agentMCPOptions(outputLimit int) mcpserver.Options {
 // newAgentAdapter builds an MCP engine adapter from the engine's module state.
 // It derives the same secret-value mask set as the `rune serve` path so a task
 // the agent calls back into cannot leak a credential verbatim into the agent's
-// chat history (the write-back surface the feature exists to protect).
+// chat history (the write-back surface the feature exists to protect). The
+// run's own set also has what its tasks fetched (spec 067).
 func (e *engine) newAgentAdapter() *mcpAdapter {
+	set := e.secrets
+	if set == nil {
+		set = deriveMaskSet(e.env, e.tasks, e.settings.Secrets, e.settings.Unmasked)
+	}
 	return &mcpAdapter{
 		file:      e.file,
 		tasks:     e.tasks,
@@ -154,7 +159,7 @@ func (e *engine) newAgentAdapter() *mcpAdapter {
 		workDir:   e.workDir,
 		baseEnv:   e.env,
 		overrides: e.overrides,
-		maskSet:   deriveMaskSet(e.env, e.tasks, e.settings.Secrets, e.settings.Unmasked),
+		maskSet:   set,
 		now:       e.now,
 		goos:      e.goos,
 		planIdent: e.planIdent,
@@ -165,6 +170,12 @@ func (e *engine) newAgentAdapter() *mcpAdapter {
 		stderr:    operatorStderr(e.opts.Stderr),
 		receipts:  e.receiptSigner(),
 	}
+}
+
+// agentPrompt is the body of an (agent) task without what this run fetched: a
+// dependency can have left it in a file the body reads (spec 067 FR-007).
+func (e *engine) agentPrompt(lines []shell.Line) string {
+	return e.secrets.MaskAdded(joinBody(lines))
 }
 
 // buildAgentPrompt assembles the provider prompt: when the [context] hook

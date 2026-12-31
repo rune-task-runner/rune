@@ -453,6 +453,26 @@ func TestPrivateDirs(t *testing.T) {
 	}
 }
 
+// Spec 067: the sessions of the providers of [secret] are not a task's to use.
+func TestHiddenProviderSessions(t *testing.T) {
+	home := realTempDir(t)
+	dirs := []string{filepath.Join(home, ".aws"), filepath.Join(home, ".config", "gcloud"), filepath.Join(home, ".config", "op")}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	token := filepath.Join(home, ".vault-token")
+	if err := os.WriteFile(token, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newSandboxState(sandbox.ModeEnforce, &stubBackend{}, "/opt/rune", "/ws", "/base", "", home, func(string) string { return "" }, time.Now)
+	s.replaced = nil
+	if gotDirs, files := s.hidden(); !slices.Equal(gotDirs, dirs) || !slices.Equal(files, []string{token}) {
+		t.Errorf("hidden = %v, %v, want %v, [%s]", gotDirs, files, dirs, token)
+	}
+}
+
 func TestHiddenLocations(t *testing.T) {
 	root := realTempDir(t)
 	home := filepath.Join(root, "home")
