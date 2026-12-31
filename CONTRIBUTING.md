@@ -176,10 +176,10 @@ Every push and PR runs the gate set in [`.github/workflows/ci.yml`](.github/work
 all must pass to merge:
 
 1. **lint**: `gofmt`, `go vet`, and `golangci-lint run` are clean.
-2. **test**: the full suite with the race detector (`-race`) on Linux and Windows. macOS is
-   not tested in CI.
-3. **build**: the static, CGO-free binary compiles on Linux and Windows; **release-dryrun**
-   cross-compiles the macOS binaries.
+2. **test**: the full suite with the race detector (`-race`) on Linux. macOS and Windows
+   are not tested in CI.
+3. **build**: the static, CGO-free binary compiles on Linux; **release-dryrun**
+   cross-compiles the macOS and Windows binaries.
 4. **golden**: committed golden files match a fresh regeneration.
 5. **fuzz-smoke**: the lexer and parser fuzz targets build and run briefly.
 6. **docs-verify**: the documentation harness (`test/docs`) passes: examples validate and run,
