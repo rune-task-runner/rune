@@ -67,10 +67,7 @@ func TestTUFFetcherIsBounded(t *testing.T) {
 			_, _ = w.Write([]byte("x"))
 			w.(http.Flusher).Flush()
 		}
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
+		staySilent(r, release)
 	})
 	f := &tufFetcher{ctx: context.Background(), dl: shortLimits(newDownloader(srv.Client()))}
 	for _, path := range []string{"/silent", "/stall"} {

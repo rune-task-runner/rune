@@ -29,6 +29,17 @@ func tlsServer(t *testing.T, h http.HandlerFunc) *httptest.Server {
 	return srv
 }
 
+// staySilent holds a request until the client gives up or release is closed,
+// and drops the connection. A handler that returned would answer 200, which a
+// client that is just giving up can still take for the response.
+func staySilent(r *http.Request, release <-chan struct{}) {
+	select {
+	case <-release:
+	case <-r.Context().Done():
+	}
+	panic(http.ErrAbortHandler)
+}
+
 func tempFile(t *testing.T) *os.File {
 	t.Helper()
 	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
@@ -124,10 +135,7 @@ func TestFetchTimeouts(t *testing.T) {
 		requests.Add(1)
 		switch r.URL.Path {
 		case "/silent":
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
+			staySilent(r, release)
 		case "/stall":
 			w.Header().Set("Content-Length", "1000")
 			_, _ = w.Write([]byte("first chunk"))
@@ -311,10 +319,7 @@ func TestFetchRedirectHeaderLimitIsPerHop(t *testing.T) {
 			time.Sleep(100 * time.Millisecond)
 			_, _ = w.Write([]byte("ok"))
 		default:
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
+			staySilent(r, release)
 		}
 	})
 	first := tlsServer(t, func(w http.ResponseWriter, r *http.Request) {
