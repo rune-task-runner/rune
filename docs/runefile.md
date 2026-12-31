@@ -304,7 +304,7 @@ fmt *files:
 
 A task body runs under an executor named in parentheses after the signature. The default
 is `sh` — a **pure-Go, cross-platform shell** (`mvdan.cc/sh`) that behaves the same on
-Linux, macOS, and Windows without invoking the system shell.
+Linux and macOS without invoking the system shell.
 
 ```rune
 # default (sh) — no parentheses needed

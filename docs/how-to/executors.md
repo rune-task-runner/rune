@@ -6,8 +6,8 @@
 ## Concept
 
 A task body runs under an **executor** named in parentheses after the signature. The default
-is `sh` — a **pure-Go, cross-platform shell** (`mvdan.cc/sh`) that behaves the same on Linux,
-macOS, and Windows without invoking the system shell. Other executors (`python`, `node`,
+is `sh` — a **pure-Go, cross-platform shell** (`mvdan.cc/sh`) that behaves the same on Linux
+and macOS without invoking the system shell. Other executors (`python`, `node`,
 custom) shell out to the real interpreter via a temp file; `agent` drives an installed
 AI-agent CLI.
 

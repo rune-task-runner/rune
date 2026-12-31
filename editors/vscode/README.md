@@ -12,7 +12,7 @@ edit.
 
 1. **Install Rune** — see the
    [installation guide](https://github.com/rune-task-runner/rune/blob/main/docs/installation.md)
-   (Homebrew, install script, Scoop, or a release binary). Verify with
+   (Homebrew, install script, or a release binary). Verify with
    `rune version`.
 2. **Install the extension** — from the
    [Marketplace](https://marketplace.visualstudio.com/items?itemName=rune-task-runner.runefile),
